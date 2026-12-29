@@ -44,8 +44,13 @@ static size_t collect(char *data, size_t size, size_t count, void *ctx) {
 }
 
 #define SET(k,v) do { if (curl_easy_setopt(t->easy, CURLOPT_##k, v)) goto fail; } while (0)
-Transfer *bd_start(const char *url, size_t len, const char *header, size_t hlen, bool ws) {
-    char name[1024], line[1024];
+Transfer *bd_start(const char *url, size_t len, const char *header, size_t hlen,
+                   const char *agent, size_t alen, bool ws) {
+    char name[1024], line[1024], user_agent[512];
+    if (!alen || alen >= sizeof(user_agent) || memchr(agent, 0, alen) ||
+        memchr(agent, '\r', alen) || memchr(agent, '\n', alen)) return NULL;
+    memcpy(user_agent, agent, alen);
+    user_agent[alen] = 0;
     if (len >= sizeof(name) || hlen >= sizeof(line) || len < 8 ||
         memchr(url, 0, len) || memcmp(url, ws ? "wss://" : "https://", ws ? 6 : 8)) return NULL;
     memcpy(name, url, len);
@@ -71,7 +76,7 @@ Transfer *bd_start(const char *url, size_t len, const char *header, size_t hlen,
     SET(PROXY, "");
     SET(NOSIGNAL, 1L);
     SET(TIMEOUT_MS, 12000L);
-    SET(USERAGENT, "DiscordBot (https://blood-lang.org, 0.1.0)");
+    SET(USERAGENT, user_agent);
     SET(WRITEFUNCTION, collect);
     SET(WRITEDATA, t);
     if (ws) SET(CONNECT_ONLY, 2L);

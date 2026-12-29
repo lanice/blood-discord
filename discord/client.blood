@@ -1,5 +1,6 @@
 namespace discord
 
+/// The capabilities needed to drive a client. Provide Native at the application boundary.
 pub bundle Io = { Native, std.sys.Clock, std.sys.Random, std.sys.Net }
 
 /// One owner drives the entire connection. No background callbacks.
@@ -87,6 +88,7 @@ pub fn Client.step(mut c: Client) needs { Io } {
     }
 }
 
+/// Remove the oldest event. A Failed event for request zero is terminal.
 pub fn Client.next_event(mut c: Client) -> Option<Event> { c.events.pending.pop_front() }
 
 /// Cancel outstanding work and dispose the session and credentials.

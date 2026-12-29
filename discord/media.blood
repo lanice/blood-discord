@@ -6,8 +6,10 @@ pub fn valid_duration(packet: [u8]) -> bool needs { Native } {
         Sys.samples(packet) == 960
 }
 
+/// Monotonic milliseconds for local deadlines, with no wall-clock epoch.
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
+/// Only Queued transfers a copy of the packet. Retry Full after a write.
 @derive(Copy, Eq, Show)
 pub enum Enqueue { Queued, Full, NotReady, InvalidPacket }
 

@@ -1,5 +1,7 @@
 namespace discord
 
+// Until a release homepage is assigned, identify the toolchain and package.
+priv const USER_AGENT: str = "DiscordBot (https://blood-lang.org, 0.1.0) blood-discord/0.1.0"
 priv const LIMIT: u64 = 4_194_304
 
 priv struct Wire {
@@ -23,7 +25,7 @@ priv fn release(mut w: Wire) needs { Native } {
 
 priv fn dial(mut w: Wire, url: str, auth: str = "") needs { Native } fails { Failure } {
     release(mut w)
-    w.handle = Sys.start(url, auth, auth.is_empty())
+    w.handle = Sys.start(url, auth, USER_AGENT, auth.is_empty())
     if w.handle is .None { fail .Network }
     w.scratch = Vec.zeroed_u8(65536)
 }

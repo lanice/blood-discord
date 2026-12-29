@@ -6,7 +6,7 @@ namespace discord
 /// Provide at the executable boundary. Only Client owns native resources.
 priv shareable extern service Sys {
     fn samples(data: [u8]) -> i32 = "bd_samples"
-    fn start(url: [u8], header: [u8], ws: bool) -> Option<Transfer> = "bd_start"
+    fn start(url: [u8], header: [u8], agent: [u8], ws: bool) -> Option<Transfer> = "bd_start"
     fn progress(h: Transfer, mut out: [u8], mut size: u32) -> i32 = "bd_progress"
     fn read(h: Transfer, mut out: [u8], mut flags: u32) -> i32 = "bd_read"
     fn write(h: Transfer, data: [u8], binary: bool) -> bool = "bd_write"

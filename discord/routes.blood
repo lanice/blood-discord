@@ -216,6 +216,7 @@ pub fn Client.resume(mut c: Client, target: Destination, request: u64) needs { N
     if (try open_link(mut c, now_ms(), true)) is .Err(reason) { failed(mut c, reason) }
 }
 
+/// Accepted Opus still awaiting encryption and a local UDP write, in 20 ms units.
 pub fn Client.buffered_ms(c: Client) -> u64 { c.call.link.media.queue.len() * 20 }
 
 /// Queue one Opus packet. Written events confirm local UDP writes only.

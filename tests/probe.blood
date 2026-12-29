@@ -1,7 +1,7 @@
 namespace discord
 
 priv fn probe(url: str, ws: bool, expected: i32) needs { Native, std.sys.Clock } fails { std.NotFound } {
-    let h = Sys.start(url, [], ws).get()?
+    let h = Sys.start(url, [], USER_AGENT, ws).get()?
     defer Sys.drop(h)
     let start = now_ms()
     let buf = Vec.zeroed_u8(65536)
