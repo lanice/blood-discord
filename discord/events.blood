@@ -1,0 +1,50 @@
+namespace discord
+
+@derive(Copy, Eq, Show) pub struct GuildId { value: u64 }
+@derive(Copy, Eq, Show) pub struct ChannelId { value: u64 }
+@derive(Copy, Eq, Show) pub struct UserId { value: u64 }
+@derive(Copy, Eq, Show) pub struct Destination { guild: GuildId, channel: ChannelId }
+
+@derive(Eq, Show)
+pub struct Channel {
+    target: Destination
+    name: str
+    allowed: bool
+    full: bool
+}
+
+@derive(Copy, Eq, Show)
+pub enum Failure {
+    Token, Network, Certificate, RateLimited, Sharding, Protocol, Overflow, LeaveTimeout,
+    Missing, Denied, Full, Muted, Moved, Removed, Encryption, Transport
+}
+
+@derive(Eq, Show)
+pub enum Event {
+    SignedIn { user: UserId, name: str }
+    Interrupted
+    Restored
+    Guild { id: GuildId, name: str }
+    GuildRemoved(GuildId)
+    ChannelChanged(Channel)
+    ChannelRemoved(ChannelId)
+    Voice { request: u64, transport: bool, encrypted: bool }
+    Written { request: u64, sequence: u16, timestamp: u32 }
+    Failed { request: u64, reason: Failure }
+}
+
+priv struct Events {
+    pending: std.VecDeque<Event> = std.VecDeque.new()
+    overflow: bool = false
+}
+
+priv fn post(mut q: Events, move event: Event) {
+    if q.overflow { return }
+    if q.pending.len() >= 8192 {
+        q.pending.clear()
+        q.pending.push_back(.Failed { request: 0, reason: .Overflow })
+        q.overflow = true
+        return
+    }
+    q.pending.push_back(move event)
+}

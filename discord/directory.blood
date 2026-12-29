@@ -1,0 +1,184 @@
+namespace discord
+
+priv fn field(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+priv fn text(v: std.json.Value, key: str) -> str { field(v, key).as_str() ?? "" }
+priv fn number(v: std.json.Value, key: str) -> u64 { field(v, key).as_u64() ?? 0 }
+priv fn snow(v: std.json.Value, key: str) -> u64 { std.num.parse_u64(text(v, key)) ?? 0 }
+priv fn flag(v: std.json.Value, key: str) -> bool { field(v, key).as_bool() ?? false }
+
+priv const REQUIRED: u64 = 0x300400
+priv const MOVE_MEMBERS: u64 = 0x1000000
+
+@derive(Copy)
+priv struct Overwrite { id: u64, member: bool, allow: u64, deny: u64 }
+
+priv struct Room {
+    name: str
+    limit: u64
+    rules: Vec<Overwrite> = []
+    valid: bool = true
+}
+
+priv struct Guild {
+    id: u64
+    owner: u64 = 0
+    roles: Map<u64, u64> = Map.new()
+    assigned: Vec<u64> = []
+    known: bool = false
+    rooms: Map<u64, Room> = Map.new()
+    occupants: Map<u64, u64> = Map.new()
+    published: Map<u64, Channel> = Map.new()
+}
+
+priv struct Directory {
+    bot: u64 = 0
+    guilds: Map<u64, Guild> = Map.new()
+}
+
+priv fn permission(base: u64, deny: u64, allow: u64) -> u64 {
+    (base ^ (base & deny)) | allow
+}
+
+priv fn Guild.permissions(g: Guild, room: Room, bot: u64) -> u64 {
+    if g.owner == bot && bot != 0 { return std.u64.MAX }
+    if !g.known || !room.valid || !g.roles.contains(g.id) { return 0 }
+    let bits = g.roles.get_cloned(g.id) ?? 0
+    for id in g.assigned { bits = bits | (g.roles.get_cloned(id) ?? 0) }
+    if (bits & 8) != 0 { return std.u64.MAX }
+    // Everyone, union of role overwrites, then the user's own overwrite.
+    let allow: u64 = 0
+    let deny: u64 = 0
+    let personal = Overwrite { id: bot, member: true, allow: 0, deny: 0 }
+    for rule in room.rules {
+        if rule.member {
+            if rule.id == bot { personal = rule }
+        } else if rule.id == g.id {
+            bits = permission(bits, rule.deny, rule.allow)
+        } else if g.assigned.contains(rule.id) && g.roles.contains(rule.id) {
+            allow = allow | rule.allow
+            deny = deny | rule.deny
+        }
+    }
+    permission(permission(bits, deny, allow), personal.deny, personal.allow)
+}
+
+priv fn Guild.publish(mut g: Guild, bot: u64, mut events: Events) {
+    let counts = Map.new<u64, u64>()
+    for user in g.occupants.keys_view() {
+        if user == bot { continue }
+        let id = g.occupants.get_cloned(user) ?? 0
+        let n = counts.get_cloned(id) ?? 0
+        counts.insert(id, n + 1)
+    }
+    for id in g.rooms.keys_view() {
+        let .Some(room) = g.rooms.get_view(id) else { continue }
+        let bits = g.permissions(room, bot)
+        let target = Destination { guild: GuildId { value: g.id }, channel: ChannelId { value: id } }
+        let channel = Channel {
+            target, name: room.name.clone(), allowed: (bits & REQUIRED) == REQUIRED,
+            full: room.limit > 0 && (bits & MOVE_MEMBERS) == 0 && (counts.get_cloned(id) ?? 0) >= room.limit
+        }
+        if g.published.get_view(id) is .Some(old) && old == channel { continue }
+        post(mut events, .ChannelChanged(channel.clone()))
+        g.published.insert(id, move channel)
+    }
+    for id in g.published.keys() {
+        if !g.rooms.contains(id) {
+            let _ = g.published.remove(id)
+            post(mut events, .ChannelRemoved(ChannelId { value: id }))
+        }
+    }
+}
+
+priv fn Guild.room(mut g: Guild, data: std.json.Value) {
+    let id = snow(data, "id")
+    if id == 0 { return }
+    if number(data, "type") != 2 {
+        let _ = g.rooms.remove(id)
+        return
+    }
+    let room = Room { name: text(data, "name"), limit: number(data, "user_limit") }
+    if field(data, "permission_overwrites") is .List(rules) {
+        for r in rules.view_of() {
+            let target = snow(r, "id")
+            let kind = field(r, "type").as_u64() ?? 2
+            let allow = std.num.parse_u64(text(r, "allow")) ?? std.u64.MAX
+            let deny = std.num.parse_u64(text(r, "deny")) ?? std.u64.MAX
+            if target == 0 || kind > 1 || deny == std.u64.MAX || allow == std.u64.MAX { room.valid = false }
+            room.rules.push(Overwrite { id: target, member: kind == 1, allow, deny })
+        }
+    }
+    g.rooms.insert(id, move room)
+}
+
+priv fn Guild.member(mut g: Guild, data: std.json.Value, bot: u64) {
+    if snow(field(data, "user"), "id") != bot { return }
+    g.assigned.clear()
+    g.known = false
+    if field(data, "roles") is .List(roles) {
+        for role in roles.view_of() {
+            let id = std.num.parse_u64(role.as_str() ?? "") ?? 0
+            if id == 0 { return }
+            g.assigned.push(id)
+        }
+        g.known = true
+    }
+}
+
+priv fn Guild.state(mut g: Guild, data: std.json.Value) {
+    let user = snow(data, "user_id")
+    let room = snow(data, "channel_id")
+    if room == 0 { let _ = g.occupants.remove(user) }
+    else { g.occupants.insert(user, room) }
+}
+
+priv fn directory_clear(mut d: Directory, mut events: Events) {
+    for id in d.guilds.keys_view() { post(mut events, .GuildRemoved(GuildId { value: id })) }
+    d.guilds = Map.new()
+}
+
+priv fn directory_update(mut d: Directory, kind: str, data: std.json.Value, mut events: Events) {
+    let guild = kind == "GUILD_CREATE" || kind == "GUILD_UPDATE" || kind == "GUILD_DELETE"
+    let id = snow(data, if guild { "id" } else { "guild_id" })
+    if id == 0 { return }
+    if kind == "GUILD_DELETE" || (guild && flag(data, "unavailable")) {
+        if d.guilds.remove(id).is_some() { post(mut events, .GuildRemoved(GuildId { value: id })) }
+        return
+    }
+    if kind != "GUILD_CREATE" && !d.guilds.contains(id) { return }
+    let g = d.guilds.remove(id) ?? Guild { id }
+    if kind == "GUILD_CREATE" {
+        g = Guild { id, published: g.published }
+        if field(data, "members") is .List(members) {
+            for m in members.view_of() { g.member(m, d.bot) }
+        }
+        if field(data, "channels") is .List(rooms) { for room in rooms.view_of() { g.room(room) } }
+        if field(data, "voice_states") is .List(states) { for s in states.view_of() { g.state(s) } }
+    }
+    if guild {
+        post(mut events, .Guild { id: GuildId { value: id }, name: text(data, "name") })
+        g.owner = snow(data, "owner_id")
+        if field(data, "roles") is .List(roles) {
+            g.roles = Map.new()
+            for role in roles.view_of() { g.roles.insert(snow(role, "id"), snow(role, "permissions")) }
+        }
+    } else if kind == "GUILD_ROLE_CREATE" || kind == "GUILD_ROLE_UPDATE" {
+        let role = field(data, "role")
+        g.roles.insert(snow(role, "id"), snow(role, "permissions"))
+    } else if kind == "GUILD_ROLE_DELETE" {
+        let _ = g.roles.remove(snow(data, "role_id"))
+    } else if kind == "GUILD_MEMBER_UPDATE" { g.member(data, d.bot) }
+    else if kind == "CHANNEL_CREATE" || kind == "CHANNEL_UPDATE" { g.room(data) }
+    else if kind == "CHANNEL_DELETE" { let _ = g.rooms.remove(snow(data, "id")) }
+    else if kind == "VOICE_STATE_UPDATE" { g.state(data) }
+    g.publish(d.bot, mut events)
+    d.guilds.insert(id, move g)
+}
+
+priv fn directory_check(d: Directory, target: Destination, joining: bool) -> Option<Failure> {
+    let .Some(g) = d.guilds.get_view(target.guild.value) else { return .Some(.Missing) }
+    let .Some(c) = g.published.get_view(target.channel.value) else { return .Some(.Missing) }
+    if !c.allowed { return .Some(.Denied) }
+    if joining && c.full { return .Some(.Full) }
+    .None
+}

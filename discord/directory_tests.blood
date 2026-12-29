@@ -1,0 +1,45 @@
+namespace discord
+
+priv fn destination(g: u64, c: u64) -> Destination {
+    Destination { guild: GuildId { value: g }, channel: ChannelId { value: c } }
+}
+
+test "permissions aggregate role allows before member denies and exempt Move Members from limits" {
+    let d = Directory { bot: 2 }
+    let events = Events {}
+    let target = destination(1, 50)
+    let guild = std.json.Value.parse(r#"{
+        "id":"1", "name":"Guild", "members":[{"user":{"id":"2"},"roles":["3","4"]}],
+        "roles":[{"id":"1","permissions":"3146752"},{"id":"3","permissions":"0"},{"id":"4","permissions":"0"}],
+        "channels":[{"id":"50","type":2,"user_limit":1,"permission_overwrites":[
+            {"type":0,"id":"4","allow":"1024","deny":"0"},
+            {"type":0,"id":"3","deny":"1024","allow":"0"},
+            {"type":0,"id":"1","deny":"1024","allow":"0"}]},
+            {"id":"51","type":13}],
+        "voice_states":[{"user_id":"2","channel_id":"50"}]
+    }"#)?
+    directory_update(mut d, "GUILD_CREATE", guild, mut events)
+    assert directory_check(d, target, true) is .None
+    assert directory_check(d, destination(1, 51), true) is .Some(.Missing)
+    directory_update(mut d, "VOICE_STATE_UPDATE", std.json.Value.parse(r#"{"guild_id":"1","user_id":"9","channel_id":"50"}"#)?, mut events)
+    assert directory_check(d, target, true) is .Some(.Full)
+    assert directory_check(d, target, false) is .None
+    directory_update(mut d, "GUILD_ROLE_UPDATE", std.json.Value.parse(r#"{"guild_id":"1","role":{"id":"3","permissions":"16777216"}}"#)?, mut events)
+    assert directory_check(d, target, true) is .None
+    directory_update(mut d, "CHANNEL_UPDATE", std.json.Value.parse(r#"{"guild_id":"1","id":"50","type":2,
+        "permission_overwrites":[{"type":1,"id":"2","allow":"0","deny":"1024"}]}"#)?, mut events)
+    assert directory_check(d, target, true) is .Some(.Denied)
+    directory_update(mut d, "GUILD_ROLE_UPDATE", std.json.Value.parse(r#"{"guild_id":"1","role":{"id":"3","permissions":"8"}}"#)?, mut events)
+    assert directory_check(d, target, true) is .None
+    directory_update(mut d, "GUILD_MEMBER_UPDATE", std.json.Value.parse(r#"{"guild_id":"1","user":{"id":"2"},"roles":[]}"#)?, mut events)
+    assert directory_check(d, target, true) is .Some(.Denied)
+    directory_clear(mut d, mut events)
+    assert directory_check(d, target, true) is .Some(.Missing)
+}
+
+test "slow consumer gets one terminal overflow failure" {
+    let events = Events {}
+    for _ in 0..9000 { post(mut events, .Interrupted) }
+    assert events.pending.len() == 1 && events.overflow
+    assert events.pending.pop_front() is .Some(.Failed { reason: .Overflow, .. })
+}
