@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Run from the checkout root in nix develop.
+set -euo pipefail
+root=$PWD
+revision=$(git rev-parse HEAD)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git clone --bare --quiet --no-local . "$work/snapshot.git"
+mkdir "$work/client"
+cd "$work/client"
+export BLOOD_PKG_CACHE=$work/packages
+cp "$root/examples/offline.blood" .
+manifest() {
+  cat >package.blood <<BLOOD
+Package {
+    name: "external"
+    toolchain: "0.0.26"
+    entry: "example.main"
+    caps: [.Stdio, .Clock]
+    deps: [Dep { name: "discord", caps: [$1], allow_ffi: $2,
+        source: .Git { url: "file://$work/snapshot.git", rev: "$revision", path: "discord" } }]
+}
+BLOOD
+}
+manifest .Clock true
+blood pkg lock
+grep -F "$revision" package.lock
+cp package.lock pinned
+blood pkg fetch --offline
+blood check
+blood build example.main --release -o offline
+./offline
+cmp pinned package.lock
+manifest .Clock false
+if blood check >diag 2>&1; then exit 1; fi
+grep -i ffi diag
+manifest "" true
+if blood check >diag 2>&1; then exit 1; fi
+grep -i clock diag

@@ -1,0 +1,10 @@
+namespace discord
+
+test "Opus duration and packet bounds" {
+    provide { Native } {
+        assert valid_duration([0xf8, 0xff, 0xfe])
+        assert !valid_duration([0xf0, 0xff, 0xfe])
+        assert !valid_duration([])
+        assert !valid_duration(Vec.zeroed_u8(1276))
+    }
+}

@@ -1,0 +1,4 @@
+# Work log
+
+- Initial inspection on sencha. Blood 0.0.26 guides and pinned sources reviewed. Existing consumer baseline passed stereo, cached low-level check, installed rehearsal and 18 voice tests. No live network testing authorized.
+- First increment. Minimal Opus duration API, separate example, independent Nix pin and Git smoke test. Local check, lint and one test passed. First shell run found missing libopus runpath, now set explicitly. Next run the clean consumer test and finish checking the native dependency builds.

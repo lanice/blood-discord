@@ -1,0 +1,10 @@
+namespace example
+
+pub fn main() needs { std.sys.Clock, std.sys.Stdio } {
+    provide { discord.Native } {
+        let start = discord.now_ms()
+        assert discord.valid_duration([0xf8, 0xff, 0xfe])
+        assert discord.now_ms() >= start
+        std.sys.Stdio.eprintln("20 ms Opus silence accepted")
+    }
+}
