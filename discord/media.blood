@@ -44,9 +44,9 @@ priv fn advance(mut m: Media, now: u64) {
 }
 
 priv fn transmit(mut m: Media, d: Dave, fd: std.os.Fd, mut counter: u64,
-                 now: u64, request: u64, mut events: Events)
-    needs { Native, std.sys.Net } fails { Failure } {
-    if now < m.due || m.queue.is_empty() { return }
+                 request: u64, mut events: Events)
+    needs { Native, std.sys.Net, std.sys.Clock } fails { Failure } {
+    if now_ms() < m.due || m.queue.is_empty() { return }
     if m.key.len() != 32 || counter > 0xffffffff || !secure(d) { fail .Encryption }
     let .Some(g) = d.group else { fail .Encryption }
     let .Some(packet) = m.queue.pop_front() else { return }
@@ -63,7 +63,8 @@ priv fn transmit(mut m: Media, d: Dave, fd: std.os.Fd, mut counter: u64,
     if size != n + 16 { fail .Encryption }
     datagram.push_bytes(sealed[0..size.to_u64()])
     datagram.push_bytes(nonce[0..4])
-    if !secure(d) { fail .Encryption }
+    let now = now_ms()
+    if !secure(d) || expired(d, now) { fail .Encryption }
     let sent = std.sys.Net.send_vectored2(fd, datagram, []) ?? 0
     if sent != datagram.len() { fail .Transport }
     post(mut events, .Written { request, sequence: m.sequence, timestamp: m.timestamp })

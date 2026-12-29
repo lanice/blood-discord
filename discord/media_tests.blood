@@ -42,3 +42,11 @@ test "there is only one bounded media queue" {
         assert m.queue.len() == 6
     }
 }
+
+test "a prepared MLS epoch cannot keep an old ratchet alive indefinitely" {
+    let d = Dave { active: true, pending: .Some(7), transition_until: 5100 }
+    assert !expired(d, 5099)
+    assert expired(d, 5100)
+    d.pending = .None
+    assert !expired(d, 7000)
+}

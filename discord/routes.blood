@@ -127,7 +127,7 @@ priv fn drive_voice(mut c: Client, now: u64) needs { Io } fails { Failure } {
     if c.call.request == 0 || c.call.link.phase is .Ended | .Interrupted { return }
     if c.call.link.phase == .Waiting && now >= c.call.link.deadline { fail .Transport }
     voice_step(mut c.call, mut c.udp, c.directory.bot, now)?
-    if c.call.link.phase != .Active { return }
+    if c.call.link.phase != .Active || !c.call.link.wire.drained || c.events.overflow { return }
     let encrypted = secure(c.call.link.dave)
     if c.call.link.reported != .Some(encrypted) {
         c.call.link.reported = .Some(encrypted)
@@ -138,7 +138,7 @@ priv fn drive_voice(mut c: Client, now: u64) needs { Io } fails { Failure } {
         return
     }
     let .Some(fd) = c.udp else { fail .Transport }
-    transmit(mut c.call.link.media, c.call.link.dave, fd, mut c.nonce, now, c.call.request, mut c.events)?
+    transmit(mut c.call.link.media, c.call.link.dave, fd, mut c.nonce, c.call.request, mut c.events)?
 }
 
 /// Stop the local stream immediately. A switch waits for the null state echo.

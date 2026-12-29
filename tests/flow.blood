@@ -15,6 +15,7 @@ test "independent listener authenticates paced writes before and after membershi
         let ready = false
         let second = false
         let transition = false
+        let blocked_queue = false
         let packet: [u8; 3] = [0xf8, 0xff, 0xfe]
         while now_ms() < end && !removed {
             c.step()
@@ -39,6 +40,10 @@ test "independent listener authenticates paced writes before and after membershi
                     .Failed { reason: .Removed, .. } => removed = true
                     .Failed { reason, .. } => { assert reason == .Removed }
                     .Guild { name, .. } if name == "transition" => transition = true
+                    .Guild { name, .. } if name == "blocked" => {
+                        assert c.send(packet) == .Queued
+                        blocked_queue = true
+                    }
                     .Guild { name, .. } if name == "rotated" => second = true
                     _ => {}
                 }
@@ -58,7 +63,7 @@ test "independent listener authenticates paced writes before and after membershi
             }
             std.sys.Clock.sleep(std.time.millis(2))
         }
-        assert written == 205
+        assert written == 205 && blocked_queue
         assert accepted == written && full && blocked && second && resumed && removed
         assert c.buffered_ms() == 0 && c.send(packet) == .NotReady
         c.resume(room, 3)

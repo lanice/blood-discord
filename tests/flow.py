@@ -78,10 +78,27 @@ class Service(asyncio.DatagramProtocol):
             if not example and len(self.received) == 100:
                 asyncio.create_task(self.rotate())
             if len(self.received) == 205:
-                asyncio.create_task(self.state(None))
+                asyncio.create_task(self.remove())
         except Exception:
             self.failed = True
             raise
+
+    async def remove(self):
+        # No media may leave behind a partially read control message. Wait
+        # until the first fragment has reached the peer before offering work.
+        async def fragment():
+            yield '{"op":21,"d":'
+            await asyncio.sleep(0.08)
+            await self.dispatch("GUILD_UPDATE", id="10", name="blocked")
+            await asyncio.sleep(0.15)
+            await self.state(None)
+            await asyncio.sleep(0.05)
+            yield '{"transition_id":42,"protocol_version":0}}'
+
+        try:
+            await self.voice.send(fragment())
+        except ConnectionClosed:
+            pass
 
     async def rotate(self):
         await self.voice.send(json.dumps({"op": 11, "d": {"user_ids": ["44"]}}))

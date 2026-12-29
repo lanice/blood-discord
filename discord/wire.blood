@@ -5,6 +5,7 @@ priv const LIMIT: u64 = 4_194_304
 priv struct Wire {
     handle: Option<Transfer> = .None
     connected: bool = false
+    drained: bool = false
     scratch: Vec<u8> = []
     partial: Vec<u8> = []
     binary: bool = false
@@ -17,6 +18,7 @@ priv fn release(mut w: Wire) needs { Native } {
     w.partial.truncate_zeroize(0)
     w.scratch.truncate_zeroize(0)
     w.connected = false
+    w.drained = false
 }
 
 priv fn dial(mut w: Wire, url: str, auth: str = "") needs { Native } fails { Failure } {
@@ -47,6 +49,9 @@ priv fn parse_frame(data: [u8]) -> Frame fails { Failure } {
 }
 
 priv fn receive(mut w: Wire, compressed: bool) -> Option<Frame> needs { Native } fails { Failure } {
+    // A frame budget or a fragmented message can leave a pending
+    // removal or epoch transition. Only EAGAIN at a boundary is idle.
+    w.drained = false
     if !w.connected {
         let size: u32 = 0
         let status = progress(mut w, mut size)?
@@ -58,7 +63,10 @@ priv fn receive(mut w: Wire, compressed: bool) -> Option<Frame> needs { Native }
         let flags: u32 = 0
         let rc = Sys.read(h, mut w.scratch, mut flags)
         if rc < 0 { fail .Network }
-        if rc == 0 { return .None }
+        if rc == 0 {
+            w.drained = w.partial.is_empty()
+            return .None
+        }
         let n = (rc - 1).to_u64()
         let bytes = w.scratch[0..n]
         if (flags & 8) != 0 {

@@ -16,6 +16,10 @@ priv fn destroy_group(mut d: Dave) needs { Native } {
     d.active = false
 }
 
+priv fn expired(d: Dave, now: u64) -> bool {
+    d.pending.is_some() && now >= d.transition_until
+}
+
 priv fn secure(d: Dave) -> bool needs { Native } {
     let .Some(g) = d.group else { return false }
     // Opcode 29 updates MLS. The existing sender ratchet remains current

@@ -47,6 +47,7 @@ priv fn dispatch(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys
 }
 
 priv fn pump(mut c: Client, now: u64) needs { Io } fails { Failure } {
+    if c.events.overflow { fail .Overflow }
     for _ in 0..32 {
         let message = try { gateway_step(mut c.gateway, now)? } catch {
             Failure.Network => {
@@ -60,7 +61,7 @@ priv fn pump(mut c: Client, now: u64) needs { Io } fails { Failure } {
         dispatch(mut c, m, now)?
         if c.events.overflow { fail .Overflow }
     }
-    if !c.gateway.online { return }
+    if !c.gateway.online || !c.gateway.wire.drained { return }
     route_step(mut c, now)?
     if (try drive_voice(mut c, now)) is .Err(reason) { failed(mut c, reason) }
 }
