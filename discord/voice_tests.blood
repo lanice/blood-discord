@@ -39,3 +39,49 @@ test "removal invalidates resume and stale server events" {
         assert c.send([0xf8, 0xff, 0xfe]) == .NotReady
     }
 }
+
+test "channel selection never sends a denied join and confirms only our own explicit null state" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+        let c = Client.open("test")?
+        defer discord.Client.close(move c)
+        c.directory.bot = 22
+        c.gateway.online = true
+        let guild = std.json.Value.parse(r#"{"id":"1","name":"Guild","roles":[{"id":"1","permissions":"1024"}],
+            "members":[{"user":{"id":"22"},"roles":[]}],"channels":[{"id":"2","name":"Room","type":2}]}"#)?
+        directory_update(mut c.directory, "GUILD_CREATE", guild, mut c.events)
+        c.events.pending.clear()
+        c.join(destination(1, 2), 8)
+        route_step(mut c, 10)?
+        assert c.next_event() is .Some(.Failed { request: 8, reason: .Denied })
+        assert c.gateway.writes.is_empty()
+        c.leaving = .Some(Leave { guild: 1, due: 100 })
+        for bad in [r#"{"guild_id":"1","user_id":"22"}"#, r#"{"guild_id":"1","user_id":"20","channel_id":null}"#] {
+            route_event(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: std.json.Value.parse(bad)? }, 10)?
+            assert c.leaving.is_some()
+        }
+        let left = std.json.Value.parse(r#"{"guild_id":"1","user_id":"22","channel_id":null}"#)?
+        route_event(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: left }, 20)?
+        assert c.leaving.is_none()
+    }
+}
+
+test "a replaced voice session discards the endpoint, queued audio and key" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+        let c = Client.open("test")?
+        defer discord.Client.close(move c)
+        c.directory.bot = 22
+        let guild = std.json.Value.parse(r#"{"id":"1","name":"Guild","owner_id":"22",
+            "channels":[{"id":"2","name":"Room","type":2}]}"#)?
+        directory_update(mut c.directory, "GUILD_CREATE", guild, mut c.events)
+        c.call = Call { request: 4, target: destination(1, 2), session: "first", token: "old", endpoint: "old.invalid" }
+        c.call.link.media.key = Vec.zeroed_u8(32)
+        c.call.link.media.queue.push_back([0xf8, 0xff, 0xfe])
+        let state = std.json.Value.parse(r#"{"guild_id":"1","user_id":"22","channel_id":"2","session_id":"replacement"}"#)?
+        route_event(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: state }, 0)?
+        assert c.call.endpoint.is_empty() && c.call.token.is_empty()
+        assert c.call.link.media.key.is_empty() && c.buffered_ms() == 0
+        assert c.send([0xf8, 0xff, 0xfe]) == .NotReady
+        let moved = std.json.Value.parse(r#"{"guild_id":"1","user_id":"22","channel_id":"7","session_id":"replacement"}"#)?
+        assert (try route_event(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: moved }, 1)) is .Err(.Moved)
+    }
+}

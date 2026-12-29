@@ -12,6 +12,7 @@ priv struct Gateway {
     sequence: u64 = 0
     clock: Pulse = Pulse {}
     online: bool = false
+    online_at: u64 = 0
     next: u64 = 0
     deadline: u64 = 0
     identify_at: u64 = 0
@@ -155,7 +156,7 @@ priv fn gateway_step(mut g: Gateway, now: u64) -> Option<Dispatch>
             if kind == "READY" || kind == "RESUMED" {
                 if g.session.is_empty() { fail .Protocol }
                 g.online = true
-                g.failures = 0
+                g.online_at = now
             }
             return .Some(Dispatch { kind, data })
         }
@@ -166,7 +167,11 @@ priv fn gateway_step(mut g: Gateway, now: u64) -> Option<Dispatch>
 
 priv fn reconnect(mut g: Gateway, mut events: Events, now: u64) needs { Native } fails { Failure } {
     release(mut g.wire)
-    if g.online { post(mut events, .Interrupted) }
+    if g.online {
+        post(mut events, .Interrupted)
+        // A peer that accepts and immediately closes is still failing.
+        if now >= g.online_at + 60_000 { g.failures = 0 }
+    }
     g.online = false
     g.clock = Pulse {}
     if g.failures >= 5 { fail .Network }

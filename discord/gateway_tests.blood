@@ -24,3 +24,31 @@ test "heartbeat expiry and identify invalidation are deterministic" {
     assert rate_delay(std.json.Value.parse(r#"{"retry_after":0.125}"#)?)? == 126
     assert (try rate_delay(.Null)) is .Err(.RateLimited)
 }
+
+test "fractional JSON milliseconds and bounded repeated interruptions" {
+    provide { std.sys.Random.Fixed, Native } {
+        let p = pulse(std.json.Value.parse(r#"{"heartbeat_interval":41250.0}"#)?, 10, false)?
+        assert p.due == 41260
+        let g = Gateway { token: "" }
+        let events = Events {}
+        for i in 0..5 {
+            g.online = true
+            reconnect(mut g, mut events, i * 2000)?
+        }
+        assert (try reconnect(mut g, mut events, 12000)) is .Err(.Network)
+        g.online = true
+        g.online_at = 20000
+        reconnect(mut g, mut events, 80000)?
+        assert g.failures == 1 && g.next == 80500
+    }
+}
+
+test "the 121st Gateway message in a rolling minute is refused" {
+    provide { Native } {
+        let g = Gateway { token: "" }
+        for _ in 0..120 { g.writes.push_back(1) }
+        assert (try send_gateway(mut g, "{}", 60000)) is .Err(.RateLimited)
+        assert (try send_gateway(mut g, "{}", 60001)) is .Err(.Network)
+        assert g.writes.is_empty()
+    }
+}

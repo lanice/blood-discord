@@ -99,8 +99,10 @@ priv struct Pulse {
 }
 
 priv fn pulse(data: std.json.Value, now: u64, jitter: bool) -> Pulse needs { std.sys.Random } fails { Failure } {
-    let interval = number(data, "heartbeat_interval")
-    if interval < 100 || interval > 300_000 { fail .Protocol }
+    let milliseconds = field(data, "heartbeat_interval").as_f64() ?? 0.0
+    if milliseconds < 100.0 || milliseconds > 300_000.0 { fail .Protocol }
+    let interval = milliseconds.to_u64()
+    if interval < 100 { fail .Protocol }
     let offset = if jitter { std.rand.below(interval) ?? (interval / 2) } else { interval }
     Pulse { interval, due: now + offset }
 }

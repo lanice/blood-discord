@@ -41,7 +41,7 @@ class Bot:
             await ws.send(blob[:-2])
             await ws.send(blob[-2:])
 
-        await send(10, {"heartbeat_interval": 300})
+        await send(10, {"heartbeat_interval": 300.0})
         async for raw in ws:
             msg = json.loads(raw)
             data = msg["d"]

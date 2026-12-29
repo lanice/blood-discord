@@ -58,7 +58,8 @@ priv fn open_link(mut c: Client, now: u64, resume: bool) needs { Native } fails 
 priv fn route_event(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys.Net } fails { Failure } {
     let guild = snow(msg.data, "guild_id")
     let state = msg.kind == "VOICE_STATE_UPDATE" && snow(msg.data, "user_id") == c.directory.bot
-    if c.leaving is .Some(old) && guild == old.guild && state && field(msg.data, "channel_id").is_null() {
+    if c.leaving is .Some(old) && guild == old.guild && state &&
+       msg.data.get_view("channel_id") is .Some(value) && value.is_null() {
         c.leaving = .None
     }
     if c.call.request == 0 || c.call.link.phase == .Ended { return }
@@ -66,7 +67,10 @@ priv fn route_event(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.
     if guild != c.call.target.guild.value { return }
     if state {
         let id = snow(msg.data, "channel_id")
-        if id == 0 { fail .Removed }
+        if id == 0 {
+            if msg.data.get_view("channel_id") is .Some(value) && value.is_null() { fail .Removed }
+            fail .Protocol
+        }
         if id != c.call.target.channel.value { fail .Moved }
         if flag(msg.data, "mute") || flag(msg.data, "suppress") || flag(msg.data, "self_mute") { fail .Muted }
         let session = text(msg.data, "session_id")
