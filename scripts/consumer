@@ -56,8 +56,10 @@ cp package.blood granted
 sed 's/allow_ffi: true/allow_ffi: false/' granted >package.blood
 if blood check >diag 2>&1; then exit 1; fi
 grep -qi allow_ffi diag
-sed '/Dep {/s/\.Clock, //' granted >package.blood
-if blood check >diag 2>&1; then exit 1; fi
-grep -qi 'capability Clock' diag
-echo 'Missing FFI and Clock grants rejected as expected'
+for grant in Clock Net Random; do
+  sed -e "/Dep {/s/[.]${grant}, //" -e "/Dep {/s/, [.]${grant}//" granted >package.blood
+  if blood check >diag 2>&1; then exit 1; fi
+  grep -qi "capability $grant" diag
+done
+echo 'Missing FFI, Clock, Net and Random grants rejected individually'
 echo "Git consumer passed at $revision"

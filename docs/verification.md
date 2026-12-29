@@ -58,7 +58,8 @@ nix build .#soak --no-link --rebuild -L
   content hash, fetches into a second cache, moves the remote away and
   builds offline. It runs the offline example, checks that the sender
   refuses an implicit launch and verifies the loader links and lockfile.
-  The missing-FFI and missing-Clock refusals are deliberate negative controls.
+  It then removes the FFI, Clock, Net and Random grants one at a time.
+  Each incomplete configuration must fail with the corresponding diagnostic.
 * The probe checks HTTPS and WSS certificate trust and hostname independently,
   connected UDP, monotonic time, HTTP 401 and 429, split zlib traffic,
   an unanswered heartbeat and session resume. Test-only DNS and port
