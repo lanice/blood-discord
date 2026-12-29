@@ -1,3 +1,9 @@
 .blood/
 result*
 __pycache__/
+.ruff_cache/
+/offline
+/sender
+/frames.bin
+*.pem
+*.key
