@@ -2,6 +2,7 @@
 // synchronous, bounded slices. Protocol decisions belong to the Blood caller.
 #include <dave/dave.h>
 #include <sodium.h>
+#include <opus/opus.h>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -106,8 +107,10 @@ int bd_seal(const uint8_t *key, size_t k, const uint8_t *nonce, size_t nn,
 }
 }
 
-#include <opus/opus.h>
 extern "C" int bd_samples(const uint8_t *data, size_t n) {
     if (!n || n > 1275) return -1;
+    // get_nb_samples alone reads only the duration/count fields.
+    opus_int16 sizes[48];
+    if (opus_packet_parse(data, static_cast<int>(n), nullptr, nullptr, sizes, nullptr) < 1) return -1;
     return opus_packet_get_nb_samples(data, static_cast<int>(n), 48000);
 }

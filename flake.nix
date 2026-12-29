@@ -26,12 +26,13 @@
         '';
       };
       dave = pkgs.callPackage ./nix/dave.nix { };
-      curl = pkgs.curlMinimal.override { websocketSupport = true; };
+      curl = native.curl;
       listener = pkgs.callPackage ./nix/listener.nix { inherit dave; };
-      native = pkgs.callPackage ./nix/native.nix { inherit dave curl; };
+      native = pkgs.callPackage ./nix/native.nix { inherit dave; };
     in
     {
       packages.x86_64-linux = {
+        default = native;
         inherit
           blood
           dave

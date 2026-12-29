@@ -4,6 +4,8 @@ test "Opus duration and packet bounds" {
     provide { Native } {
         assert valid_duration([0xf8, 0xff, 0xfe])
         assert !valid_duration([0xf0, 0xff, 0xfe])
+        assert !valid_duration([0xf2]) // Two 10 ms VBR frames without a size field.
+        assert !valid_duration([0xf1, 0xff]) // CBR body cannot split in half.
         assert !valid_duration([])
         assert !valid_duration(Vec.zeroed_u8(1276))
     }

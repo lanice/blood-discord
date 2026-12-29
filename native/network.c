@@ -4,12 +4,13 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <pthread.h>
-static pthread_once_t once = PTHREAD_ONCE_INIT;
-static CURLcode init_status;
-static void initialize(void) { init_status = curl_global_init(CURL_GLOBAL_DEFAULT); }
 #include <stdlib.h>
 #include <string.h>
 #include <zlib.h>
+
+static pthread_once_t once = PTHREAD_ONCE_INIT;
+static CURLcode init_status;
+static void initialize(void) { init_status = curl_global_init(CURL_GLOBAL_DEFAULT); }
 
 typedef struct {
     CURLM *multi;
@@ -51,7 +52,8 @@ Transfer *bd_start(const char *url, size_t len, const char *header, size_t hlen,
     name[len] = 0;
     if (pthread_once(&once, initialize) || init_status) return NULL;
     const curl_version_info_data *info = curl_version_info(CURLVERSION_NOW);
-    if (!info->ssl_version || strncmp(info->ssl_version, "OpenSSL/3.", 10)) return NULL;
+    if (!info->ssl_version || strncmp(info->ssl_version, "OpenSSL/3.", 10) ||
+        !(info->features & CURL_VERSION_ASYNCHDNS)) return NULL;
     Transfer *t = calloc(1, sizeof(*t));
     if (!t) return NULL;
     t->easy = curl_easy_init();
