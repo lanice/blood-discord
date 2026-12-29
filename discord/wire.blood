@@ -1,0 +1,117 @@
+namespace discord
+
+priv const LIMIT: u64 = 4_194_304
+
+priv struct Wire {
+    handle: Option<Transfer> = .None
+    connected: bool = false
+    scratch: Vec<u8> = []
+    partial: Vec<u8> = []
+    binary: bool = false
+}
+
+priv enum Frame { Json(std.json.Value), Binary(Vec<u8>), Closed(u16) }
+
+priv fn release(mut w: Wire) needs { Native } {
+    if w.handle.take() is .Some(h) { Sys.drop(h) }
+    w.partial.truncate_zeroize(0)
+    w.scratch.truncate_zeroize(0)
+    w.connected = false
+}
+
+priv fn dial(mut w: Wire, url: str, auth: str = "") needs { Native } fails { Failure } {
+    release(mut w)
+    w.handle = Sys.start(url, auth, auth.is_empty())
+    if w.handle is .None { fail .Network }
+    w.scratch = Vec.zeroed_u8(65536)
+}
+
+priv fn progress(mut w: Wire, mut size: u32) -> i32 needs { Native } fails { Failure } {
+    let .Some(h) = w.handle else { fail .Network }
+    let rc = Sys.progress(h, mut w.scratch, mut size)
+    if rc == -2 { fail .Certificate }
+    if rc < 0 { fail .Network }
+    w.connected = rc == 101
+    rc
+}
+
+priv fn write_frame(w: Wire, data: [u8], binary: bool = false) needs { Native } fails { Failure } {
+    let .Some(h) = w.handle else { fail .Network }
+    if !w.connected || !Sys.write(h, data, binary) { fail .Network }
+}
+
+priv fn parse_frame(data: [u8]) -> Frame fails { Failure } {
+    let .Ok(v) = try std.json.Value.parse_bytes(data) else { fail .Protocol }
+    if field(v, "op").as_u64() is .None { fail .Protocol }
+    .Json(move v)
+}
+
+priv fn receive(mut w: Wire, compressed: bool) -> Option<Frame> needs { Native } fails { Failure } {
+    if !w.connected {
+        let size: u32 = 0
+        let status = progress(mut w, mut size)?
+        if status == 0 { return .None }
+        if status != 101 { fail .Network }
+    }
+    let .Some(h) = w.handle else { fail .Network }
+    for _ in 0..16 {
+        let flags: u32 = 0
+        let rc = Sys.read(h, mut w.scratch, mut flags)
+        if rc < 0 { fail .Network }
+        if rc == 0 { return .None }
+        let n = (rc - 1).to_u64()
+        let bytes = w.scratch[0..n]
+        if (flags & 8) != 0 {
+            let r = std.bytes.Reader.new(bytes)
+            return .Some(.Closed(r.u16_be() ?? 1005))
+        }
+        if (flags & 80) != 0 { continue }
+        if w.partial.len() + n > LIMIT { fail .Overflow }
+        if w.partial.is_empty() { w.binary = (flags & 2) != 0 }
+        w.partial.push_bytes(bytes)
+        if (flags & 4) != 0 { continue }
+        if !w.binary {
+            let frame = parse_frame(w.partial)?
+            w.partial.truncate_zeroize(0)
+            return .Some(move frame)
+        }
+        if !compressed { return .Some(.Binary(std.mem.take(mut w.partial))) }
+        // zlib-stream retains its dictionary across dispatches. Only a
+        // Z_SYNC_FLUSH suffix completes a compressed Gateway message.
+        let end = w.partial.len()
+        if end < 4 || std.bytes.cmp(w.partial[end - 4..end], [0, 0, 255, 255]) != .Equal { continue }
+        let plain = Vec.zeroed_u8(LIMIT)
+        let count = Sys.inflate(h, w.partial, mut plain)
+        w.partial.truncate_zeroize(0)
+        if count <= 0 { fail .Protocol }
+        let frame = parse_frame(plain[0..count.to_u64()])?
+        plain.truncate_zeroize(0)
+        return .Some(move frame)
+    }
+    .None
+}
+
+@derive(Copy)
+priv struct Pulse {
+    interval: u64 = 0
+    due: u64 = 0
+    outstanding: Option<u64> = .None
+}
+
+priv fn pulse(data: std.json.Value, now: u64, jitter: bool) -> Pulse needs { std.sys.Random } fails { Failure } {
+    let interval = number(data, "heartbeat_interval")
+    if interval < 100 || interval > 300_000 { fail .Protocol }
+    let offset = if jitter { std.rand.below(interval) ?? (interval / 2) } else { interval }
+    Pulse { interval, due: now + offset }
+}
+
+priv fn heartbeat(p: Pulse, now: u64) -> bool fails { Failure } {
+    if p.interval == 0 || p.due > now { return false }
+    if p.outstanding is .Some(sent) && now >= sent + p.interval { fail .Network }
+    true
+}
+
+priv fn record_beat(mut p: Pulse, now: u64) {
+    p.outstanding = .Some(now)
+    p.due = now + p.interval
+}

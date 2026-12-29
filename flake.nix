@@ -56,7 +56,8 @@
             cp ${./tests/probe.blood} discord/probe_tests.blood
             cd discord
             source ${./tests/certs.sh}
-            python3 ${./tests/probe.py}
+          clang -shared -fPIC ${./tests/redirect.c} -ldl -o redirect.so
+          PYTHONPATH=${./tests} python3 ${./tests/probe.py}
             touch $out
           '';
       devShells.x86_64-linux.default = pkgs.mkShell {

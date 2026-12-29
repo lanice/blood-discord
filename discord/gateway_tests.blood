@@ -1,0 +1,26 @@
+namespace discord
+
+test "only Discord Gateway origins can receive the bot token" {
+    assert gateway_origin("wss://gateway.discord.gg/")? == "wss://gateway.discord.gg"
+    for bad in ["ws://gateway.discord.gg", "wss://evil.com", "wss://evil.com/?x=.discord.gg", "wss://user@evil.discord.gg"] {
+        assert (try gateway_origin(bad)) is .Err(.Protocol)
+    }
+}
+
+test "heartbeat expiry and identify invalidation are deterministic" {
+    let p = Pulse { due: 2800, interval: 3000 }
+    assert !heartbeat(p, 2799)?
+    assert heartbeat(p, 2800)?
+    record_beat(mut p, 2800)
+    assert !heartbeat(p, 5799)?
+    assert (try heartbeat(p, 5800)) is .Err(.Network)
+    p.outstanding = .None
+    assert heartbeat(p, 5800)?
+    for code in [4007u16, 4009] {
+        let g = Gateway { token: "", sequence: 9, session: "id" }
+        assert (try gateway_close(mut g, code)) is .Err(.Network)
+        assert g.sequence == 0 && g.session.is_empty()
+    }
+    assert rate_delay(std.json.Value.parse(r#"{"retry_after":0.125}"#)?)? == 126
+    assert (try rate_delay(.Null)) is .Err(.RateLimited)
+}

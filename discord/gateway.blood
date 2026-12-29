@@ -1,0 +1,176 @@
+namespace discord
+
+priv const DISCOVERY: str = "https://discord.com/api/v10/gateway/bot"
+priv const QUERY: str = "/?v=10&encoding=json&compress=zlib-stream"
+
+priv struct Gateway {
+    token: str
+    wire: Wire = Wire {}
+    origin: str = ""
+    resume: str = ""
+    session: str = ""
+    sequence: u64 = 0
+    clock: Pulse = Pulse {}
+    online: bool = false
+    next: u64 = 0
+    deadline: u64 = 0
+    identify_at: u64 = 0
+    remaining: u64 = 0
+    failures: u64 = 0
+    limited: u64 = 0
+    writes: std.VecDeque<u64> = std.VecDeque.new()
+}
+
+priv fn gateway_origin(url: str) -> str fails { Failure } {
+    let base = std.text.strip_suffix(url, "/") ?? url.clone()
+    let host = std.text.strip_prefix(base, "wss://") ?? ""
+    if !std.text.ends_with(host, ".discord.gg") && !std.text.ends_with(host, ".discord.com") { fail .Protocol }
+    for b in std.bytes.of_str(host) {
+        if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' || b == '.') { fail .Protocol }
+    }
+    base
+}
+
+priv fn rate_delay(json: std.json.Value) -> u64 fails { Failure } {
+    let delay = field(json, "retry_after").as_f64() ?? -1.0
+    if delay < 0.0 || delay > 60.0 { fail .RateLimited }
+    (delay * 1000.0).to_u64() + 1
+}
+
+priv fn discover(mut g: Gateway, now: u64) needs { Native } fails { Failure } {
+    if g.wire.handle is .None {
+        let auth = "Authorization: Bot ${g.token}"
+        defer std.text.zeroize(mut auth)
+        dial(mut g.wire, DISCOVERY, auth)?
+    }
+    let size: u32 = 0
+    let status = progress(mut g.wire, mut size)?
+    if status == 0 { return }
+    if status == 401 || status == 403 { fail .Token }
+    if status != 200 && status != 429 { fail .Network }
+    let .Ok(json) = try std.json.Value.parse_bytes(g.wire.scratch[0..size.to_u64()]) else { fail .Protocol }
+    release(mut g.wire)
+    if status == 429 {
+        if g.limited >= 3 { fail .RateLimited }
+        g.limited += 1
+        g.next = now + rate_delay(json)?
+        return
+    }
+    if number(json, "shards") != 1 { fail .Sharding }
+    let limit = field(json, "session_start_limit")
+    g.remaining = number(limit, "remaining")
+    if g.remaining == 0 || number(limit, "max_concurrency") == 0 { fail .RateLimited }
+    g.origin = gateway_origin(text(json, "url"))?
+}
+
+priv fn send_gateway(mut g: Gateway, move json: str, now: u64) needs { Native } fails { Failure } {
+    defer std.text.zeroize(mut json)
+    while g.writes.front() is .Some(first) && first + 60_000 <= now {
+        let _ = g.writes.pop_front()
+    }
+    if g.writes.len() >= 120 || json.len() > 4096 { fail .RateLimited }
+    write_frame(g.wire, json)?
+    g.writes.push_back(now)
+}
+
+priv fn login(mut g: Gateway, now: u64) needs { Native } fails { Failure } {
+    let token = std.json.encode(g.token)
+    defer std.text.zeroize(mut token)
+    if !g.session.is_empty() {
+        let id = std.json.encode(g.session)
+        send_gateway(mut g, "{\"op\":6,\"d\":{\"token\":$token,\"session_id\":$id,\"seq\":${g.sequence}}}", now)?
+    } else {
+        if now < g.identify_at || g.remaining == 0 { fail .RateLimited }
+        g.identify_at = now + 5000
+        g.remaining -= 1
+        send_gateway(mut g, "{\"op\":2,\"d\":{\"token\":$token,\"intents\":129,\"properties\":{\"os\":\"linux\",\"browser\":\"blood-discord\",\"device\":\"blood-discord\"}}}", now)?
+    }
+}
+
+priv fn ping_gateway(mut g: Gateway, now: u64) needs { Native } fails { Failure } {
+    let seq = if g.sequence == 0 { "null" } else { "${g.sequence}" }
+    send_gateway(mut g, "{\"op\":1,\"d\":$seq}", now)?
+    record_beat(mut g.clock, now)
+}
+
+priv fn invalidate(mut g: Gateway) {
+    std.text.zeroize(mut g.session)
+    g.sequence = 0
+    g.resume = ""
+}
+
+priv fn gateway_close(mut g: Gateway, code: u16) fails { Failure } {
+    if code == 4004 { fail .Token }
+    if code == 4008 { fail .RateLimited }
+    if code == 4010 || code == 4011 { fail .Sharding }
+    if code >= 4012 && code <= 4014 { fail .Protocol }
+    if code == 4007 || code == 4009 { invalidate(mut g) }
+    fail .Network
+}
+
+priv struct Dispatch { kind: str, data: std.json.Value }
+
+priv fn gateway_step(mut g: Gateway, now: u64) -> Option<Dispatch>
+    needs { Native, std.sys.Random } fails { Failure } {
+    if now < g.next { return .None }
+    if g.origin.is_empty() {
+        discover(mut g, now)?
+        return .None
+    }
+    if g.wire.handle is .None {
+        if g.session.is_empty() && now < g.identify_at { return .None }
+        let url = if g.session.is_empty() { g.origin.clone() } else { g.resume.clone() }
+        dial(mut g.wire, "$url$QUERY")?
+        g.deadline = now + 15000
+    }
+    if !g.online && now >= g.deadline { fail .Network }
+    for _ in 0..16 {
+        let .Some(frame) = receive(mut g.wire, true)? else { break }
+        if frame is .Closed(code) { gateway_close(mut g, code)? }
+        let .Json(v) = frame else { fail .Protocol }
+        let op = number(v, "op")
+        let data = field(v, "d")
+        if op == 10 {
+            if g.clock.interval != 0 { fail .Protocol }
+            g.clock = pulse(data, now, true)?
+            login(mut g, now)?
+        } else if op == 1 { ping_gateway(mut g, now)? }
+        else if op == 11 { g.clock.outstanding = .None }
+        else if op == 7 { fail .Network }
+        else if op == 9 {
+            if !(data.as_bool() ?? false) { invalidate(mut g) }
+            g.next = now + 1000 + (std.rand.below(4001) ?? 2000)
+            fail .Network
+        } else if op == 0 {
+            let seq = number(v, "s")
+            let kind = text(v, "t")
+            if seq <= g.sequence { continue }
+            if g.clock.interval == 0 { fail .Protocol }
+            g.sequence = seq
+            if kind == "READY" {
+                g.session = text(data, "session_id")
+                g.resume = gateway_origin(text(data, "resume_gateway_url"))?
+                if g.session.is_empty() { fail .Protocol }
+            }
+            if kind == "READY" || kind == "RESUMED" {
+                if g.session.is_empty() { fail .Protocol }
+                g.online = true
+                g.failures = 0
+            }
+            return .Some(Dispatch { kind, data })
+        }
+    }
+    if heartbeat(g.clock, now)? { ping_gateway(mut g, now)? }
+    .None
+}
+
+priv fn reconnect(mut g: Gateway, mut events: Events, now: u64) needs { Native } fails { Failure } {
+    release(mut g.wire)
+    if g.online { post(mut events, .Interrupted) }
+    g.online = false
+    g.clock = Pulse {}
+    if g.failures >= 5 { fail .Network }
+    let backoff: [u64; 5] = [500, 1000, 2000, 4000, 8000]
+    g.next = std.num.max(g.next, now + backoff[g.failures])
+    g.failures += 1
+}

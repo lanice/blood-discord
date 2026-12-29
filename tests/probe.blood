@@ -51,3 +51,18 @@ test "monotonic timers and connected nonblocking UDP" {
         assert now_ms() >= start + 19
     }
 }
+
+test "Gateway retries a 429 and resumes after an unacknowledged heartbeat" {
+    provide { Native, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+        let c = Client.open("only-in-tests")?
+        defer Client.close(move c)
+        let end = now_ms() + 10000
+        let seen: Vec<Event> = []
+        while now_ms() < end && seen.len() < 3 {
+            c.step()
+            while c.next_event() is .Some(event) { seen.push(move event) }
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        assert seen == [Event.SignedIn { user: UserId { value: 42 }, name: "Bot" }, .Interrupted, .Restored]
+    }
+}

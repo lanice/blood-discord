@@ -1,0 +1,76 @@
+namespace discord
+
+pub bundle Io = { Native, std.sys.Clock, std.sys.Random, std.sys.Net }
+
+/// One owner drives the entire connection. No background callbacks.
+pub linear struct Client {
+    priv gateway: Gateway
+    priv directory: Directory = Directory {}
+    priv events: Events = Events {}
+    priv stopped: bool = false
+    priv udp: Option<std.os.Fd> = .None
+}
+
+/// Copies a bare bot token. The first step starts discovery.
+pub fn Client.open(token: [u8]) -> Client fails { Failure } {
+    if token.is_empty() || token.len() > 512 || token.any({ b => b < 33 || b > 126 }) { fail .Token }
+    let value = std.text.from_utf8_slice(token) ?? ""
+    Client { gateway: Gateway { token: value } }
+}
+
+priv fn dispatch(mut c: Client, msg: Dispatch) fails { Failure } {
+    if msg.kind == "READY" {
+        let user = field(msg.data, "user")
+        let id = snow(user, "id")
+        if id == 0 || !flag(user, "bot") { fail .Protocol }
+        if c.directory.bot != 0 {
+            if id != c.directory.bot { fail .Protocol }
+            post(mut c.events, .Restored)
+            directory_clear(mut c.directory, mut c.events)
+        }
+        c.directory.bot = id
+        post(mut c.events, .SignedIn { user: UserId { value: id }, name: text(user, "username") })
+    } else if msg.kind == "RESUMED" { post(mut c.events, .Restored) }
+    else { directory_update(mut c.directory, msg.kind, msg.data, mut c.events) }
+}
+
+priv fn pump(mut c: Client, now: u64) needs { Io } fails { Failure } {
+    for _ in 0..32 {
+        let message = try { gateway_step(mut c.gateway, now)? } catch {
+            Failure.Network => {
+                reconnect(mut c.gateway, mut c.events, now)?
+                return
+            }
+            _ => ?
+        }
+        let .Some(m) = message else { break }
+        dispatch(mut c, m)?
+        if c.events.overflow { fail .Overflow }
+    }
+}
+
+priv fn stop(mut c: Client) needs { Native, std.sys.Net } {
+    c.stopped = true
+    release(mut c.gateway.wire)
+    invalidate(mut c.gateway)
+    std.text.zeroize(mut c.gateway.token)
+    if c.udp.take() is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+}
+
+/// Advance time and I/O, then drain events with next_event. Call every 1–5 ms.
+pub fn Client.step(mut c: Client) needs { Io } {
+    if c.stopped { return }
+    if (try pump(mut c, now_ms())) is .Err(reason) {
+        stop(mut c)
+        post(mut c.events, .Failed { request: 0, reason })
+    }
+}
+
+pub fn Client.next_event(mut c: Client) -> Option<Event> { c.events.pending.pop_front() }
+
+/// Cancel outstanding work and dispose the session and credentials.
+pub fn Client.close(move c: Client) needs { Native, std.sys.Net } {
+    stop(mut c)
+    let Client { udp, .. } = move c
+    match move udp { .Some(fd) => std.sys.Net.close_quiet(move fd), .None => {} }
+}

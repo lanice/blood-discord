@@ -4,6 +4,8 @@ import contextlib
 import logging
 import socket
 import ssl
+import os
+from bot import Bot
 from websockets.asyncio.server import serve
 
 class Echo(asyncio.DatagramProtocol):
@@ -29,8 +31,14 @@ async def main():
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(name+".pem", name+".key")
             await stack.enter_async_context(serve(reply, "127.0.0.1", port, ssl=ctx, process_request=http))
+        bot = Bot()
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain("trusted.pem", "trusted.key")
+        await stack.enter_async_context(serve(bot.gateway, "127.0.0.1", 30443, ssl=ctx, process_request=bot.http))
+        os.environ["LD_PRELOAD"] = os.path.abspath("redirect.so")
         child = await asyncio.create_subprocess_exec("blood", "test", "--release", "--show-output")
         assert await child.wait() == 0
+        assert bot.attempt == 2 and bot.resumes == 1
     udp.close()
 
 asyncio.run(main())
