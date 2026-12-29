@@ -2,6 +2,7 @@ import json
 import time
 import zlib
 
+
 class Bot:
     def __init__(self):
         self.attempt = 0
@@ -18,27 +19,51 @@ class Bot:
             self.begin = time.monotonic()
             return ws.respond(429, '{"retry_after":0.15}')
         assert time.monotonic() - self.begin >= 0.15
-        return ws.respond(200, json.dumps(dict(url="wss://gateway.discord.gg", shards=1,
-            session_start_limit=dict(remaining=2, max_concurrency=1))))
+        return ws.respond(
+            200,
+            json.dumps(
+                {
+                    "url": "wss://gateway.discord.gg",
+                    "shards": 1,
+                    "session_start_limit": {"remaining": 2, "max_concurrency": 1},
+                }
+            ),
+        )
 
     async def gateway(self, ws):
         assert ws.request.path == "/?v=10&encoding=json&compress=zlib-stream"
         stream = zlib.compressobj()
+
         async def send(op, data, kind=None, seq=None):
-            blob = stream.compress(json.dumps(dict(op=op, d=data, t=kind, s=seq)).encode()) + stream.flush(zlib.Z_SYNC_FLUSH)
+            blob = stream.compress(
+                json.dumps({"op": op, "d": data, "t": kind, "s": seq}).encode()
+            ) + stream.flush(zlib.Z_SYNC_FLUSH)
             await ws.send(blob[:-2])
             await ws.send(blob[-2:])
-        await send(10, dict(heartbeat_interval=300))
+
+        await send(10, {"heartbeat_interval": 300})
         async for raw in ws:
             msg = json.loads(raw)
             data = msg["d"]
             if msg["op"] == 2:
                 assert data["token"] == "only-in-tests" and data["intents"] == 129
-                await send(0, dict(user=dict(id="42",bot=True,username="Bot"),session_id="opaque",
-                          resume_gateway_url="wss://gateway.discord.gg"), "READY", 15)
+                await send(
+                    0,
+                    {
+                        "user": {"id": "42", "bot": True, "username": "Bot"},
+                        "session_id": "opaque",
+                        "resume_gateway_url": "wss://gateway.discord.gg",
+                    },
+                    "READY",
+                    15,
+                )
             elif msg["op"] == 1:
                 self.pings += 1
             elif msg["op"] == 6:
-                assert self.pings and data == dict(session_id="opaque", token="only-in-tests", seq=15)
+                assert self.pings and data == {
+                    "session_id": "opaque",
+                    "token": "only-in-tests",
+                    "seq": 15,
+                }
                 self.resumes += 1
                 await send(0, {}, "RESUMED", 16)

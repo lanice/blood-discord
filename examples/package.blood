@@ -1,6 +1,6 @@
 Package {
     name: "example"
     entry: "example.main"
-    caps: [.Clock, .Net, .Random, .Stdio]
+    caps: [.Clock, .Net, .Random, .Stdio, .Env, .Fs]
     deps: [Dep { name: "discord", caps: [.Clock, .Net, .Random], allow_ffi: true }]
 }

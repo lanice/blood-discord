@@ -9,14 +9,14 @@ git clone --bare --quiet --no-local . "$work/snapshot.git"
 mkdir "$work/client"
 cd "$work/client"
 export BLOOD_PKG_CACHE=$work/packages
-cp "$root/examples/offline.blood" .
+cp "$root"/examples/*.blood .
 manifest() {
   cat >package.blood <<BLOOD
 Package {
     name: "external"
     toolchain: "0.0.26"
     entry: "example.main"
-    caps: [.Stdio, .Clock, .Net, .Random]
+    caps: [.Stdio, .Env, .Fs, .Clock, .Net, .Random]
     deps: [Dep { name: "discord", caps: [$1], allow_ffi: $2,
         source: .Git { url: "file://$work/snapshot.git", rev: "$revision", path: "discord" } }]
 }
@@ -30,6 +30,11 @@ blood pkg fetch --offline
 blood check
 blood build example.main --release -o offline
 ./offline
+blood build example.send.main --release -o sender
+code=0
+./sender </dev/null || code=$?
+test "$code" = 2
+ldd ./sender | grep libdiscord_io
 cmp pinned package.lock
 manifest ".Clock, .Net, .Random" false
 if blood check >diag 2>&1; then exit 1; fi

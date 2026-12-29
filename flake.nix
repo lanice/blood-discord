@@ -52,33 +52,45 @@
             buildInputs = [ native ];
           }
           ''
-              export HOME=$TMPDIR BLOOD_OFFLINE=1 BLOOD_CC=${pkgs.llvmPackages_21.clang}/bin/clang
-              export NIX_LDFLAGS="-rpath ${native}/lib $NIX_LDFLAGS"
-              cp -r --no-preserve=mode ${./discord} discord
-              cp ${./tests/probe.blood} discord/probe_tests.blood
-              cd discord
-              source ${./tests/certs.sh}
+            export HOME=$TMPDIR BLOOD_OFFLINE=1 BLOOD_CC=${pkgs.llvmPackages_21.clang}/bin/clang
+            export NIX_LDFLAGS="-rpath ${native}/lib $NIX_LDFLAGS"
+            mkdir candidate
+            cd candidate
+            cp -r --no-preserve=mode ${./discord} discord
+            cp -r --no-preserve=mode ${./examples} examples
+            cp ${./workspace.blood} workspace.blood
+            cp ${./package.lock} package.lock
+            cp ${./tests/probe.blood} discord/probe_tests.blood
+            source ${./tests/certs.sh}
             clang -shared -fPIC ${./tests/redirect.c} -ldl -o redirect.so
-            PYTHONPATH=${./tests} python3 ${./tests/probe.py}
-            cp ${./tests/flow.blood} flow_tests.blood
-            result=0
-            RECEIVER=${listener}/listener.so python3 ${./tests/flow.py} >flow.log 2>&1 || result=$?
-            if grep -q canary flow.log; then echo "Credential exposure"; exit 1; fi
-            cat flow.log
-            test "$result" = 0
-              touch $out
+            export PYTHONPATH=${./tests} RECEIVER=${listener}/listener.so
+            python3 ${./tests/probe.py}
+            cp ${./tests/flow.blood} discord/flow_tests.blood
+            blood build example.send.main --release -o sender
+            OPUS_LIBRARY=${pkgs.libopus}/lib/libopus.so.0 python3 examples/diagnostic.py >frames.bin
+            for mode in --test --example; do
+              result=0
+              timeout 60 python3 ${./tests/flow.py} "$mode" >flow.log 2>&1 || result=$?
+              if grep -q canary flow.log; then echo "Credential exposure"; exit 1; fi
+              cat flow.log
+              test "$result" = 0
+            done
+            touch $out
           '';
       devShells.x86_64-linux.default = pkgs.mkShell {
         packages = [
           blood
           pkgs.llvmPackages_21.clang
           pkgs.gitMinimal
+          pkgs.python3
+          pkgs.ruff
           pkgs.nixfmt
         ];
         buildInputs = [
           pkgs.libopus
           native
         ];
+        OPUS_LIBRARY = "${pkgs.libopus}/lib/libopus.so.0";
         shellHook = ''export NIX_LDFLAGS="-rpath ${
           pkgs.lib.makeLibraryPath [
             pkgs.libopus

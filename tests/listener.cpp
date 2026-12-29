@@ -84,7 +84,7 @@ extern "C" size_t install(uint8_t *out, const uint8_t *data, size_t n) {
     return output(out, parts.first);
 }
 
-extern "C" int verify(const uint8_t *packet, size_t n) {
+extern "C" int verify(const uint8_t *packet, size_t n, const uint8_t *expected, size_t expectedSize) {
     if (!decoder || n < 33 || n > 1500) return 0;
     std::array<uint8_t, 24> iv{};
     std::array<uint8_t, 32> key{};
@@ -101,7 +101,7 @@ extern "C" int verify(const uint8_t *packet, size_t n) {
                                       opus.data(), opus.size(), &written);
     daveDecryptorGetStats(decoder, DAVE_MEDIA_TYPE_AUDIO, &after);
     return status == DAVE_DECRYPTOR_RESULT_CODE_SUCCESS && after.decryptSuccessCount == before.decryptSuccessCount+1 &&
-           written == 3 && !memcmp(opus.data(), "\xf8\xff\xfe", 3);
+           written == expectedSize && !memcmp(opus.data(), expected, written);
 }
 
 extern "C" void finish() {

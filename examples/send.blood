@@ -1,0 +1,95 @@
+/// A finite sender. No token, file access or connection unless explicitly opted in.
+namespace example.send
+
+priv fn packets(data: [u8]) -> Option<Vec<Vec<u8>>> needs { discord.Native } {
+    let r = std.bytes.Reader.new(data)
+    let frames = Vec.new<Vec<u8>>()
+    while !r.is_empty() {
+        let n = r.u16_be()?
+        let frame = r.take(n.to_u64())?
+        if !discord.valid_duration(frame) || frames.len() >= 3000 { return .None }
+        frames.push(frame.to_vec())
+    }
+    if frames.is_empty() { return .None }
+    for _ in 0..5 { frames.push([0xf8, 0xff, 0xfe]) }
+    .Some(move frames)
+}
+
+priv fn run(mut client: discord.Client, target: discord.Destination, frames: Vec<Vec<u8>>)
+    -> u8 needs { discord.Io, std.sys.Stdio } {
+    let requested = false
+    let ready = false
+    let submitted: u64 = 0
+    let written: u64 = 0
+    let deadline = discord.now_ms() + 30000
+    while discord.now_ms() < deadline {
+        client.step()
+        while client.next_event() is .Some(event) {
+            match event {
+                .ChannelChanged(ch) if !requested && ch.target == target => {
+                    requested = true
+                    client.join(target, 1)
+                }
+                .Voice { request: 1, encrypted, .. } => ready = encrypted
+                .Written { request: 1, .. } => {
+                    written += 1
+                    deadline = discord.now_ms() + 30000
+                }
+                .Failed { reason, .. } => {
+                    std.sys.Stdio.eprintln("Discord failed ($reason)")
+                    return 1
+                }
+                .Interrupted | .ChannelRemoved(_) | .GuildRemoved(_) => {
+                    std.sys.Stdio.eprintln("Directory or connection changed. Stopping.")
+                    return 1
+                }
+                _ => {}
+            }
+        }
+        if written == frames.len() {
+            std.sys.Stdio.eprintln("$written encrypted UDP writes. Confirm reception with a listener.")
+            return 0
+        }
+        while ready && submitted < frames.len() && client.buffered_ms() < 60 {
+            if client.send(frames[submitted]) != .Queued {
+                std.sys.Stdio.eprintln("Voice stopped accepting packets.")
+                return 1
+            }
+            submitted += 1
+        }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    std.sys.Stdio.eprintln("Timed out. Check the channel, permissions, UDP and listener.")
+    1
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net } {
+    let guild = std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0
+    let channel = std.num.parse_u64(std.sys.Env.arg(2) ?? "") ?? 0
+    let file = std.sys.Env.arg(3) ?? ""
+    if std.sys.Env.arg(0) != .Some("--send") || guild == 0 || channel == 0 || file.is_empty() {
+        std.sys.Stdio.eprintln("Usage: sender --send GUILD CHANNEL frames.bin (bare token on stdin)")
+        return 2
+    }
+    provide { discord.Native } {
+        let .Ok(bytes) = try std.sys.Fs.read_regular_bounded(file, 4_000_000) else {
+            std.sys.Stdio.eprintln("Cannot read frames file.")
+            return 2
+        }
+        let .Some(frames) = packets(bytes.view_of()) else {
+            std.sys.Stdio.eprintln("Expected 1–3000 length-prefixed 20 ms Opus packets.")
+            return 2
+        }
+        let .Ok(token) = try std.sys.Stdio.read_all_bytes(512) else { return 2 }
+        let opened = try discord.Client.open(token.view_of())
+        token.zeroize()
+        let .Ok(client) = move opened else {
+            std.sys.Stdio.eprintln("Expected a bare bot token without whitespace.")
+            return 2
+        }
+        defer discord.Client.close(move client)
+        run(mut client, discord.Destination {
+            guild: discord.GuildId { value: guild }, channel: discord.ChannelId { value: channel }
+        }, frames)
+    }
+}
