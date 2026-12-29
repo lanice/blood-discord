@@ -1,29 +1,47 @@
-# Work log
+# Candidate work log
 
-- Initial inspection on sencha. Blood 0.0.26 guides and pinned sources reviewed. Existing consumer baseline passed stereo, cached low-level check, installed rehearsal and 18 voice tests. No live network testing authorized.
-- First increment. Minimal Opus duration API, separate example, independent Nix pin and Git smoke test. Local check, lint and one test passed. First shell run found missing libopus runpath, now set explicitly. Next run the clean consumer test and finish checking the native dependency builds.
+Updated 2026-12-29 on sencha, x86_64 Linux. Blood 0.0.26. All credentials
+used in tests are synthetic. This checkout is unpublished and untagged.
 
-- Git snapshot 09b2440 locked, fetched offline, built and ran in an unrelated directory. Missing FFI or Clock refused. Independent libdave 1.3.0 + MLS++ 1cc50a1 and curl 8.22.0 OpenSSL 3.5.8 built. `nix build .#checks.x86_64-linux.probe` passed four release tests including both certificate failures, WSS echo, HTTPS response, UDP, timer and DAVE without keys. Next implement directory and Gateway.
-- Directory increment. Four release tests pass, including ordered channel overwrites, capacity, administrator and Move Members, membership changes, stale cache removal and event overflow. Native Git consumer repeated successfully at 6ca7ab1. Next integrate bot login, heartbeat and reconnect.
-- Bot increment. Nine sandbox release tests passed including a real HTTPS 429 delay, split zlib-stream dispatch, identification, missed ACK, resume with session and sequence. Clocked tests cover expiry and 4007/4009. Next implement DAVE epochs, RTP and call lifecycle.
-- Media increment. Eight release unit tests passed. Queue stores at most six plaintext Opus packets, with per-write DAVE and transport protection. The counter belongs to the client and advances even on send errors. Next exercise the full protocol with an upstream MLS test peer.
-- Voice route increment. Fourteen sandbox release tests pass, including discovery validation, malformed key and stale endpoint after removal. Client now exposes join, leave, resume, bounded send and step. Next run the authenticated listener and integrate the application.
-- Listener increment. Sandbox suite passed 14 tests plus a separate 200-packet end-to-end test. A fresh decoder accepted both sides of an MLS rekey and 4015 resume. Checked authenticated Opus, SSRC, spacing, sequence, timestamps, nonce uniqueness, no keys, capacity, removal and resume suppression. Next run the external desktop adapter checks.
-- Consumer snapshot 84924c8 passed the full low-level comparison and installed rehearsal without D++ in the executable closure. Initial soak failed sending/local status just after rekey. DAVE specifies the installed sender ratchet remains valid until execute (22). Changed readiness accordingly with a 5 s timeout. Sandbox verified 205 packets including five under the prior epoch between 23 and 22. Next repeat soak.
-- Coexistence fix. The desktop test runner loaded two MLS++ copies and 124 tests aborted on process exit. Preloading both shared objects reproduced the double free without Blood. Hiding static archive symbols in libdave fixed both load orders. Added a consumer regression check. Next repeat make check and the sandbox tests.
-- Example increment. Coexistence regression and consumer make check passed (334 Blood, 25 Python), plus 18 voice tests and 180002 simulated packets. The opt-in example sent a finite diagnostic stream to the sandbox. The independent listener authenticated and byte-compared 100 stereo Opus packets and five trailing silence frames. Next harden failure and stale-session cases and verify Git consumption again.
-- Revision 1c3a14c built both release executables via a fresh Git dependency and passed the offline example, lock and negative capability tests. Installed desktop soak passed after the ratchet change, 15,000 sequential authenticated packets in 299.98 s. Two regression tests now reproduce fractional heartbeat rejection and accidental leave confirmation on an absent field. Next fix both and bound rapid reconnects.
-- Heartbeats accept JSON floating-point intervals. A resume now needs a stable minute before it resets the backoff budget. A missing channel field cannot confirm a leave. Check, lint and 15 release unit tests passed. Next enforce fail-closed scheduling while draining control frames.
-- Control backlog regression reproduced an extra UDP write during a split downgrade frame. Both streams must now reach a complete message boundary with no pending reads. Encryption checks use a fresh monotonic sample just before send. The sandbox passed 19 tests, 205 listener packets and 105 example packets. The additional queued frame was discarded on removal. Next review directory refresh, credential handling and native links.
-- Membership and redaction. Three reproductions now pass for superseded switches, missing/moved bot membership and reflected tokens in names. Added a sandbox REST 401 with a reflected synthetic credential and output scan. Check, lint, 19 release units, four transport probes, 205 flow and 105 example packets passed. Next verify packaged dependencies and notices.
-- Native package. libopus now parses the frame layout after a duration-only check accepted truncated 20 ms packets. Pinned curl reports WSS, asynchronous DNS and OpenSSL 3.5.8, with unused SSH, GSS and HTTP/2 dependencies removed. The default native build installed eight upstream notices. Sandbox passed 23 tests, 205 flow packets and 105 example packets. The comparator desktop also sustained 15,000 packets. Next make the independent five-minute listener run repeatable.
-- Git installation now exercises the actual `blood pkg add` flags, a second empty package cache, disappearance of the remote, both release builds without LD_LIBRARY_PATH, the standalone runtime closure and required grant denials. Passed at 09954d2. All 19 release tests passed individually under --asan, --ubsan and --guard. First independent soak hit the runner's 30 s default at 1,490 packets. Repeating with a case timeout proportional to packet count. Next finish soak and API documentation.
-- Independent soak passed with the case timeout corrected. `nix build .#soak --no-link -L` authenticated 15,000 packets including five on the old epoch before execute and a 4015 resume. The continuous sections took 149.980 and 149.882 s, max gaps 22.5 and 30.7 ms. The regular probe and host application's first full flake check passed. Next harden terminal state and document release commands.
-- Client shutdown and ACK handling. Repeated requests no longer extend an unanswered heartbeat, early voice Ready fails before UDP, and request zero gives a terminal error. Exposed is_leaving for graceful shutdown. Confirmed 22 release units and the sandbox's 26 tests plus 205 and 105 packets. The example waited for its own null channel echo. Resolved one Python lint finding. Next document APIs, pin protocol references and verify the final checkout.
-- Separated HTTP User Agent metadata from the curl binding and documented the verified backend, protocol choices, native ownership and upstream URLs in docs/protocol.md. 22 release tests, 26 sandbox tests, the 205-packet flow and the 105-packet CLI passed. Owner must supply the project homepage and license before publishing. Next verify release and installation instructions.
-- Added README, API guide, live checklist, release commands, changelog and automated typechecking of the documented clip helper. Verified the README's add/fetch/build from an unrelated project and a second build using the checkout's shell from that project. Next rerun scripts/consumer on the committed docs and refresh the downstream snapshot after final review.
-- Candidate b617472 passed the independent Git installer including the extracted documentation helper. Both 15,000-packet library soaks passed, latest uninterrupted max gap 25.1 ms. A separate application switched both its Blood and Nix lockfiles to this commit via a disposable bare repository. The calculated fixed-output package hash matched, check, lint and release build passed with no vendored package. Next confirm the Git-backed application's two listener runs, then run all verification from a final unrelated checkout.
-- Downstream Git migration passed both the standalone driver and the installed desktop session. The refreshed desktop soak passed 15,000 sequential packets in 300.041 s. Expanded the library loopback to enforce denied/full joins, two checked resumes (4015 then a wrong heartbeat ACK), removal, explicit selection, move and leave. Short probe passed all 26 tests plus 205 and 105 authenticated packets. Added a release binary fixture scan. Next repeat on the final clean clone.
-- Clean checkout 057e70f passed the developer shell, consumer, release, sanitizer and flake checks. The expanded soak authenticated 15,000 packets, with max gap 39.2 ms. Added a packet queued before execute, verified by a fresh decoder after the key transition. Both short runs passed. Next confirm this change in the soak, then repeat the Git install with the final revision.
-- The rekey soak at 1a13592 passed, with 15,000 packets and a longest steady interval of 27.1 ms. Added native ASan and UBSan to a separate sandbox build. Initial attempts hit loader ordering and compiler preload errors. Linking the runtime first and keeping it out of Clang fixed the harness. Both short checks passed 26 tests, the 205-packet flow and 105-packet CLI. Repeating the soak after the harness change.
-- A consumer at 2202555 locked the Git package into two caches, built offline and rejected each missing grant separately. Next validate the clean final commit and record the release gates.
+## Milestones
+
+* 09b2440–6ca7ab1 established Git consumption, OpenSSL-backed HTTPS/WSS,
+  UDP, clocks and independent libdave. The first link missed a runtime
+  search path. The pinned shell now supplies it.
+* 4436bab–1d75bc9 added typed discovery, permission and capacity tracking,
+  bounded Gateway recovery, checked voice resume, DAVE and paced media.
+* 84924c8–c1aa813 added an independent authenticated listener, the finite
+  example and hardening. The first installed soak exposed premature loss
+  of DAVE readiness. Keep the current sender ratchet until execute. A
+  fragmented control message exposed an extra write. Require both control
+  streams to drain first. Hide static MLS++ symbols to avoid duplicate
+  destruction when another implementation is loaded.
+* b617472–c5ba20b documented installation and release, extended isolation,
+  checked two consecutive resumes, verified queued Opus across a rekey
+  with a fresh decoder, and added native sanitizer and grant checks.
+
+## Evidence
+
+See [verification commands](docs/verification.md) and [pins](THIRD_PARTY.md).
+
+* Clean clone, `nix build`, `blood check`, `blood lint`, 22 tests in dev,
+  release, ASan, UBSan and guard modes, and both release examples passed.
+  `nix develop -c scripts/consumer` passed a bare Git install and offline
+  rebuild. Removing any one of FFI, Clock, Net or Random was rejected.
+* `nix flake check -L` passed both production and native ASan/UBSan probes.
+  Each passed 26 tests plus a 205-packet listener run and 105 packets from
+  the example. The instrumented harness links ASan before the redirect
+  and excludes the preload from the compiler to resolve loader failures.
+* `nix build .#soak --no-link -L` passed 15,000 authenticated packets with
+  rekey and recovery at 1a13592. Longest steady interval was 27.1 ms.
+  The downstream desktop also passed its own 15,000-packet rehearsal.
+  A disposable downstream project switched to Git with both lockfiles
+  pinned and passed its installed rehearsal without a workspace snapshot.
+
+## Next action
+
+Verify every new release commit from a clean clone, including the separate
+Git consumer and both sandbox builds. No known offline failure is open.
+The owner still needs to choose the license, repository and project URL,
+and approve a private live test. No live acceptance or publication was
+attempted. Follow the [release checklist](docs/release.md) after approval.
