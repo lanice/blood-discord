@@ -6,6 +6,15 @@ priv fn number(v: std.json.Value, key: str) -> u64 { field(v, key).as_u64() ?? 0
 priv fn snow(v: std.json.Value, key: str) -> u64 { std.num.parse_u64(text(v, key)) ?? 0 }
 priv fn flag(v: std.json.Value, key: str) -> bool { field(v, key).as_bool() ?? false }
 
+// Do not pass reflected credentials through printable events. Reject
+// oversized names before they can multiply across the directory and queue.
+priv fn display_name(data: std.json.Value, field_name: str, bot: str, voice: str) -> str {
+    let name = text(data, field_name)
+    if name.len() > 512 || (!bot.is_empty() && std.text.contains(name, bot)) ||
+       (!voice.is_empty() && std.text.contains(name, voice)) { return "[redacted]" }
+    name
+}
+
 priv const REQUIRED: u64 = 0x300400
 priv const MOVE_MEMBERS: u64 = 0x1000000
 
@@ -90,15 +99,15 @@ priv fn Guild.publish(mut g: Guild, bot: u64, mut events: Events) {
     }
 }
 
-priv fn Guild.room(mut g: Guild, data: std.json.Value) {
+priv fn Guild.room(mut g: Guild, data: std.json.Value, bot: str, voice: str) {
     let id = snow(data, "id")
     if id == 0 { return }
     if number(data, "type") != 2 {
         let _ = g.rooms.remove(id)
         return
     }
-    let room = Room { name: text(data, "name"), limit: number(data, "user_limit") }
-    if field(data, "permission_overwrites") is .List(rules) {
+    let room = Room { name: display_name(data, "name", bot, voice), limit: number(data, "user_limit") }
+    if data.get_view("permission_overwrites") is .Some(.List(rules)) {
         for r in rules.view_of() {
             let target = snow(r, "id")
             let kind = field(r, "type").as_u64() ?? 2
@@ -115,7 +124,7 @@ priv fn Guild.member(mut g: Guild, data: std.json.Value, bot: u64) {
     if snow(field(data, "user"), "id") != bot { return }
     g.assigned.clear()
     g.known = false
-    if field(data, "roles") is .List(roles) {
+    if data.get_view("roles") is .Some(.List(roles)) {
         for role in roles.view_of() {
             let id = std.num.parse_u64(role.as_str() ?? "") ?? 0
             if id == 0 { return }
@@ -137,8 +146,12 @@ priv fn directory_clear(mut d: Directory, mut events: Events) {
     d.guilds = Map.new()
 }
 
-priv fn directory_update(mut d: Directory, kind: str, data: std.json.Value, mut events: Events) {
+priv fn directory_update(mut d: Directory, kind: str, data: std.json.Value, mut events: Events,
+                         bot: str = "", voice: str = "") {
     let guild = kind == "GUILD_CREATE" || kind == "GUILD_UPDATE" || kind == "GUILD_DELETE"
+    if !guild && kind != "GUILD_ROLE_CREATE" && kind != "GUILD_ROLE_UPDATE" && kind != "GUILD_ROLE_DELETE" &&
+        kind != "GUILD_MEMBER_UPDATE" && kind != "CHANNEL_CREATE" && kind != "CHANNEL_UPDATE" &&
+        kind != "CHANNEL_DELETE" && kind != "VOICE_STATE_UPDATE" { return }
     let id = snow(data, if guild { "id" } else { "guild_id" })
     if id == 0 { return }
     if kind == "GUILD_DELETE" || (guild && flag(data, "unavailable")) {
@@ -149,16 +162,16 @@ priv fn directory_update(mut d: Directory, kind: str, data: std.json.Value, mut 
     let g = d.guilds.remove(id) ?? Guild { id }
     if kind == "GUILD_CREATE" {
         g = Guild { id, published: g.published }
-        if field(data, "members") is .List(members) {
+        if data.get_view("members") is .Some(.List(members)) {
             for m in members.view_of() { g.member(m, d.bot) }
         }
-        if field(data, "channels") is .List(rooms) { for room in rooms.view_of() { g.room(room) } }
-        if field(data, "voice_states") is .List(states) { for s in states.view_of() { g.state(s) } }
+        if data.get_view("channels") is .Some(.List(rooms)) { for room in rooms.view_of() { g.room(room, bot, voice) } }
+        if data.get_view("voice_states") is .Some(.List(states)) { for s in states.view_of() { g.state(s) } }
     }
     if guild {
-        post(mut events, .Guild { id: GuildId { value: id }, name: text(data, "name") })
-        g.owner = snow(data, "owner_id")
-        if field(data, "roles") is .List(roles) {
+        post(mut events, .Guild { id: GuildId { value: id }, name: display_name(data, "name", bot, voice) })
+        if data.get_view("owner_id").is_some() { g.owner = snow(data, "owner_id") }
+        if data.get_view("roles") is .Some(.List(roles)) {
             g.roles = Map.new()
             for role in roles.view_of() { g.roles.insert(snow(role, "id"), snow(role, "permissions")) }
         }
@@ -168,11 +181,18 @@ priv fn directory_update(mut d: Directory, kind: str, data: std.json.Value, mut 
     } else if kind == "GUILD_ROLE_DELETE" {
         let _ = g.roles.remove(snow(data, "role_id"))
     } else if kind == "GUILD_MEMBER_UPDATE" { g.member(data, d.bot) }
-    else if kind == "CHANNEL_CREATE" || kind == "CHANNEL_UPDATE" { g.room(data) }
+    else if kind == "CHANNEL_CREATE" || kind == "CHANNEL_UPDATE" { g.room(data, bot, voice) }
     else if kind == "CHANNEL_DELETE" { let _ = g.rooms.remove(snow(data, "id")) }
     else if kind == "VOICE_STATE_UPDATE" { g.state(data) }
     g.publish(d.bot, mut events)
     d.guilds.insert(id, move g)
+}
+
+priv fn membership(d: Directory, target: Destination) -> Option<Failure> {
+    let .Some(g) = d.guilds.get_view(target.guild.value) else { return .Some(.Removed) }
+    let .Some(room) = g.occupants.get_cloned(d.bot) else { return .Some(.Removed) }
+    if room != target.channel.value { return .Some(.Moved) }
+    directory_check(d, target, false)
 }
 
 priv fn directory_check(d: Directory, target: Destination, joining: bool) -> Option<Failure> {

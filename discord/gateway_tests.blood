@@ -52,3 +52,21 @@ test "the 121st Gateway message in a rolling minute is refused" {
         assert g.writes.is_empty()
     }
 }
+
+test "typed events redact credentials even if the peer puts them in names" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+        let c = Client.open("opaque-canary")?
+        defer Client.close(move c)
+        let ready = std.json.Value.parse(r#"{"user":{"id":"22","bot":true,"username":"user opaque-canary"}}"#)?
+        dispatch(mut c, Dispatch { kind: "READY", data: ready }, 0)?
+        c.call.token = "ephemeral-canary"
+        let guild = std.json.Value.parse(r#"{"id":"1","name":"opaque-canary","channels":[{"id":"3","type":2,"name":"ephemeral-canary"}]}"#)?
+        dispatch(mut c, Dispatch { kind: "GUILD_CREATE", data: guild }, 1)?
+        let checked: u64 = 0
+        while c.next_event() is .Some(e) {
+            assert !std.text.contains("$e", "canary")
+            checked += 1
+        }
+        assert checked == 3
+    }
+}

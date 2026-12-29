@@ -85,3 +85,44 @@ test "a replaced voice session discards the endpoint, queued audio and key" {
         assert (try route_event(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: moved }, 1)) is .Err(.Moved)
     }
 }
+
+test "a guild snapshot invalidates absent membership and a retry checks the latest channel" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+        let c = Client.open("token")?
+        defer Client.close(move c)
+        let target = destination(1, 2)
+        c.gateway.online = true
+        c.directory.bot = 22
+        let guild = std.json.Value.parse(r#"{"id":"1","owner_id":"22","name":"G","channels":[{"id":"2","type":2}],
+            "voice_states":[{"user_id":"22","channel_id":"3","session_id":"second"}]}"#)?
+        directory_update(mut c.directory, "GUILD_CREATE", guild, mut c.events)
+        c.events.pending.clear()
+        c.call = Call { target, request: 1, session: "first" }
+        c.call.link.phase = .Interrupted
+        c.resume(target, 2)
+        assert c.next_event() is .Some(.Failed { request: 2, reason: .Moved })
+        c.call = Call { target, request: 3, session: "second" }
+        c.call.link.phase = .Active
+        let empty = std.json.Value.parse(r#"{"id":"1","owner_id":"22","name":"G","channels":[{"id":"2","type":2}],"voice_states":[]}"#)?
+        dispatch(mut c, Dispatch { kind: "GUILD_CREATE", data: empty }, 0)?
+        assert c.call.request == 0 && c.send([0xf8, 0xff, 0xfe]) == .NotReady
+        let _ = c.next_event()
+        assert c.next_event() is .Some(.Failed { request: 3, reason: .Removed })
+    }
+}
+
+test "fresh READY cancels an unconfirmed switch and clears stale directory state" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+        let c = Client.open("token")?
+        defer Client.close(move c)
+        c.directory.bot = 22
+        c.gateway.online = true
+        c.pending = .Some(Request { target: destination(1, 2), id: 77 })
+        c.leaving = .Some(Leave { guild: 3, due: 7 })
+        let ready = std.json.Value.parse(r#"{"user":{"id":"22","bot":true,"username":"Bot"}}"#)?
+        dispatch(mut c, Dispatch { kind: "READY", data: ready }, 8)?
+        assert c.leaving.is_none() && c.pending.is_none()
+        assert c.next_event() is .Some(.Restored)
+        assert c.next_event() is .Some(.Failed { request: 77, reason: .Removed })
+    }
+}

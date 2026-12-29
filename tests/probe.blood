@@ -66,3 +66,19 @@ test "Gateway retries a 429 and resumes after an unacknowledged heartbeat" {
         assert seen == [Event.SignedIn { user: UserId { value: 42 }, name: "Bot" }, .Interrupted, .Restored]
     }
 }
+
+test "rejected bot credentials produce one fixed terminal error" {
+    provide { Native, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+        let c = Client.open("reject-canary")?
+        defer Client.close(move c)
+        let end = now_ms() + 5000
+        while !c.stopped && now_ms() < end {
+            c.step()
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        assert c.stopped && c.gateway.token.is_empty() && c.gateway.wire.handle.is_none()
+        assert c.next_event() is .Some(.Failed { request: 0, reason: .Token })
+        c.step()
+        assert c.next_event().is_none()
+    }
+}

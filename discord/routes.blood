@@ -64,40 +64,56 @@ priv fn route_event(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.
     }
     if c.call.request == 0 || c.call.link.phase == .Ended { return }
     if directory_check(c.directory, c.call.target, false) is .Some(reason) { fail reason }
+    if msg.kind == "GUILD_CREATE" && snow(msg.data, "id") == c.call.target.guild.value &&
+       !c.call.session.is_empty() {
+        if membership(c.directory, c.call.target) is .Some(reason) { fail reason }
+        if msg.data.get_view("voice_states") is .Some(.List(states)) {
+            for snapshot in states.view_of() {
+                if snow(snapshot, "user_id") == c.directory.bot { own_state(mut c, snapshot, now)? }
+            }
+        }
+        return
+    }
     if guild != c.call.target.guild.value { return }
-    if state {
-        let id = snow(msg.data, "channel_id")
-        if id == 0 {
-            if msg.data.get_view("channel_id") is .Some(value) && value.is_null() { fail .Removed }
-            fail .Protocol
-        }
-        if id != c.call.target.channel.value { fail .Moved }
-        if flag(msg.data, "mute") || flag(msg.data, "suppress") || flag(msg.data, "self_mute") { fail .Muted }
-        let session = text(msg.data, "session_id")
-        if session.is_empty() { fail .Protocol }
-        if !c.call.session.is_empty() && c.call.session != session {
-            // Never reuse cached server details for a different session.
-            release_link(mut c)
-            c.call.link.deadline = now + 15000
-            c.call.endpoint = ""
-            std.text.zeroize(mut c.call.token)
-            post(mut c.events, .Voice { request: c.call.request, transport: false, encrypted: false })
-        }
-        c.call.session = session
-    } else if msg.kind == "VOICE_SERVER_UPDATE" {
-        let token = text(msg.data, "token")
-        let host = text(msg.data, "endpoint")
-        if token == c.call.token && host == c.call.endpoint { return }
-        if c.call.link.phase != .Waiting {
-            release_link(mut c)
-            c.call.link.deadline = now + 15000
-            post(mut c.events, .Voice { request: c.call.request, transport: false, encrypted: false })
-        }
-        std.text.zeroize(mut c.call.token)
-        c.call.token = token
-        c.call.endpoint = host
-    } else { return }
+    if state { own_state(mut c, msg.data, now)? }
+    else if msg.kind == "VOICE_SERVER_UPDATE" { server_update(mut c, msg.data, now) }
+    else { return }
     if c.call.link.phase == .Waiting { open_link(mut c, now, false)? }
+}
+
+priv fn own_state(mut c: Client, data: std.json.Value, now: u64) needs { Native, std.sys.Net } fails { Failure } {
+    let id = snow(data, "channel_id")
+    if id == 0 {
+        if data.get_view("channel_id") is .Some(value) && value.is_null() { fail .Removed }
+        fail .Protocol
+    }
+    if id != c.call.target.channel.value { fail .Moved }
+    if flag(data, "mute") || flag(data, "suppress") || flag(data, "self_mute") { fail .Muted }
+    let session = text(data, "session_id")
+    if session.is_empty() { fail .Protocol }
+    if !c.call.session.is_empty() && c.call.session != session {
+        // Never reuse cached server details for a different session.
+        release_link(mut c)
+        c.call.link.deadline = now + 15000
+        c.call.endpoint = ""
+        std.text.zeroize(mut c.call.token)
+        post(mut c.events, .Voice { request: c.call.request, transport: false, encrypted: false })
+    }
+    c.call.session = session
+}
+
+priv fn server_update(mut c: Client, data: std.json.Value, now: u64) needs { Native, std.sys.Net } {
+    let token = text(data, "token")
+    let host = text(data, "endpoint")
+    if token == c.call.token && host == c.call.endpoint { return }
+    if c.call.link.phase != .Waiting {
+        release_link(mut c)
+        c.call.link.deadline = now + 15000
+        post(mut c.events, .Voice { request: c.call.request, transport: false, encrypted: false })
+    }
+    std.text.zeroize(mut c.call.token)
+    c.call.token = token
+    c.call.endpoint = host
 }
 
 priv fn state_update(mut g: Gateway, guild: u64, channel: u64, now: u64) needs { Native } fails { Failure } {
@@ -171,6 +187,10 @@ pub fn Client.resume(mut c: Client, target: Destination, request: u64) needs { N
         return
     }
     c.call.request = request
+    if membership(c.directory, target) is .Some(reason) {
+        failed(mut c, reason)
+        return
+    }
     if c.call.link.phase != .Interrupted && c.call.link.phase != .Active {
         failed(mut c, .Transport)
         return

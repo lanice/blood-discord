@@ -49,9 +49,18 @@ async def main():
         )
         os.environ["LD_PRELOAD"] = os.path.abspath("redirect.so")
         child = await asyncio.create_subprocess_exec(
-            "blood", "test", "--release", "--show-output"
+            "blood",
+            "test",
+            "--release",
+            "--show-output",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
-        assert await child.wait() == 0
+        output, _ = await asyncio.wait_for(child.communicate(), timeout=60)
+        if b"reject-canary" in output or b"only-in-tests" in output:
+            raise RuntimeError("Credential exposure")
+        print(output.decode())
+        assert child.returncode == 0
         assert bot.attempt == 2 and bot.resumes == 1
     udp.close()
 

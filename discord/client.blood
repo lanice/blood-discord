@@ -31,17 +31,18 @@ priv fn dispatch(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys
             if id != c.directory.bot { fail .Protocol }
             post(mut c.events, .Restored)
             if c.call.request != 0 { failed(mut c, .Removed) }
+            if c.pending is .Some(next) { post(mut c.events, .Failed { request: next.id, reason: .Removed }) }
             c.leaving = .None
             c.pending = .None
             directory_clear(mut c.directory, mut c.events)
         }
         c.directory.bot = id
-        post(mut c.events, .SignedIn { user: UserId { value: id }, name: text(user, "username") })
+        post(mut c.events, .SignedIn { user: UserId { value: id }, name: display_name(user, "username", c.gateway.token, c.call.token) })
     } else if msg.kind == "RESUMED" {
         post(mut c.events, .Restored)
         if c.leaving is .Some(old) { c.leaving = .Some(Leave { due: now, ..old }) }
     } else {
-        directory_update(mut c.directory, msg.kind, msg.data, mut c.events)
+        directory_update(mut c.directory, msg.kind, msg.data, mut c.events, c.gateway.token, c.call.token)
         if (try route_event(mut c, msg, now)) is .Err(reason) { failed(mut c, reason) }
     }
 }

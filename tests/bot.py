@@ -13,6 +13,8 @@ class Bot:
     def http(self, ws, req):
         if req.path != "/api/v10/gateway/bot":
             return
+        if req.headers["Authorization"] == "Bot reject-canary":
+            return ws.respond(401, "Unauthorized token reject-canary")
         assert req.headers["Authorization"] == "Bot only-in-tests"
         self.attempt += 1
         if self.attempt == 1:
