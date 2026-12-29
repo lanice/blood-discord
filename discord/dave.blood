@@ -1,0 +1,90 @@
+namespace discord
+
+priv struct Dave {
+    group: Option<Group> = .None
+    peers: Set<u64> = Set.new()
+    external: Vec<u8> = []
+    pending: Option<u16> = .None
+    active: bool = false
+    resets: u64 = 0
+}
+
+priv fn destroy_group(mut d: Dave) needs { Native } {
+    if d.group.take() is .Some(g) { Sys.destroy(g) }
+    d.pending = .None
+    d.active = false
+}
+
+priv fn secure(d: Dave) -> bool needs { Native } {
+    let .Some(g) = d.group else { return false }
+    d.active && d.pending.is_none() && Sys.ready(g)
+}
+
+priv fn recognize(mut d: Dave, id: u64, add: bool) needs { Native } fails { Failure } {
+    if id == 0 { fail .Protocol }
+    if add { let _ = d.peers.insert(id) } else { let _ = d.peers.remove(id) }
+    if d.peers.len() > 4096 { fail .Overflow }
+    if d.group is .Some(g) && !Sys.member(g, id, add) { fail .Encryption }
+}
+
+priv fn package_frame(d: Dave, wire: Wire, proposals: [u8]) needs { Native } fails { Failure } {
+    let .Some(g) = d.group else { fail .Encryption }
+    let payload = Vec.zeroed_u8(1_048_576)
+    let n = Sys.package_bytes(g, proposals, mut payload)
+    if n < 0 { fail .Encryption }
+    if n == 0 { return }
+    let frame = Vec.new<u8>()
+    frame.push(if proposals.is_empty() { 26 } else { 28 })
+    frame.push_bytes(payload[0..n.to_u64()])
+    write_frame(wire, frame, true)?
+}
+
+priv fn begin_epoch(mut d: Dave, wire: Wire, channel: u64, user: u64, ssrc: u32)
+    needs { Native } fails { Failure } {
+    destroy_group(mut d)
+    d.group = Sys.group(channel, user, ssrc)
+    let .Some(g) = d.group else { fail .Encryption }
+    if !d.external.is_empty() && !Sys.external(g, d.external) { fail .Encryption }
+    for id in d.peers.items_view() {
+        if !Sys.member(g, id, true) { fail .Encryption }
+    }
+    package_frame(d, wire, [])?
+}
+
+priv fn activate(mut d: Dave, id: u16) needs { Native } fails { Failure } {
+    if d.pending != .Some(id) { fail .Encryption }
+    let .Some(g) = d.group else { fail .Encryption }
+    if !Sys.activate(g) { fail .Encryption }
+    d.pending = .None
+    d.active = true
+}
+
+priv fn transition(wire: Wire, op: u64, id: u16) needs { Native } fails { Failure } {
+    write_frame(wire, "{\"op\":$op,\"d\":{\"transition_id\":$id}}")?
+}
+
+// A false result requests a fresh epoch after reporting an invalid commit.
+priv fn mls(mut d: Dave, wire: Wire, op: u8, bytes: [u8]) -> bool needs { Native } fails { Failure } {
+    if bytes.is_empty() { fail .Encryption }
+    let .Some(g) = d.group else { fail .Encryption }
+    if op == 25 {
+        if d.active || !Sys.external(g, bytes) { fail .Encryption }
+        d.external = bytes.to_vec()
+    } else if op == 27 {
+        package_frame(d, wire, bytes)?
+    } else if op == 29 || op == 30 {
+        if bytes.len() <= 2 || d.pending.is_some() { fail .Encryption }
+        let r = std.bytes.Reader.new(bytes)
+        let id = r.u16_be() ?? 0
+        d.pending = .Some(id)
+        if !Sys.apply(g, bytes[2..], op == 30) {
+            if d.resets >= 2 { fail .Encryption }
+            d.resets += 1
+            transition(wire, 31, id)?
+            return false
+        }
+        if id == 0 { activate(mut d, id)? }
+        else { transition(wire, 23, id)? }
+    }
+    true
+}

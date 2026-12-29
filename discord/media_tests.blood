@@ -21,3 +21,24 @@ test "libdave produces a key package but no media before a group exists" {
         assert Sys.seal([], [], [], [1], mut out) < 0
     }
 }
+
+test "deadlines absorb jitter and reset across gaps, RTP wraps at field width" {
+    let m = Media { sequence: 65535, timestamp: 0xffffff00, ssrc: 2 }
+    let h = header(m)
+    assert h.len() == 12 && h[0] == 0x80 && h[1] == 0x78 && h[11] == 2
+    advance(mut m, 100)
+    assert m.due == 120 && m.sequence == 0 && m.timestamp == 704
+    advance(mut m, 124)
+    assert m.due == 140
+    advance(mut m, 180)
+    assert m.due == 200
+}
+
+test "there is only one bounded media queue" {
+    provide { Native } {
+        let m = Media {}
+        for _ in 0..6 { assert enqueue(mut m, [0xf8, 0xff, 0xfe]) == .Queued }
+        assert enqueue(mut m, [0xf8, 0xff, 0xfe]) == .Full
+        assert m.queue.len() == 6
+    }
+}

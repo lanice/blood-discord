@@ -57,6 +57,7 @@ int bd_package(Group *g, const uint8_t *proposals, size_t size, uint8_t *out, si
     if (size) daveSessionProcessProposals(g->session, proposals, size, &data, &n);
     else daveSessionGetMarshalledKeyPackage(g->session, &data, &n);
     std::unique_ptr<uint8_t, decltype(&daveFree)> release(data, daveFree);
+    if (size && !g->failed && !data && !n) return 0; // Empty proposal queue after revocation.
     if (g->failed || !data || !n || n > capacity || n > INT32_MAX) return -1;
     memcpy(out, data, n);
     return static_cast<int>(n);

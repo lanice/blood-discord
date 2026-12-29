@@ -7,3 +7,65 @@ pub fn valid_duration(packet: [u8]) -> bool needs { Native } {
 }
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+@derive(Copy, Eq, Show)
+pub enum Enqueue { Queued, Full, NotReady, InvalidPacket }
+
+priv struct Media {
+    key: Vec<u8> = []
+    sequence: u16 = 0
+    timestamp: u32 = 0
+    ssrc: u32 = 0
+    due: u64 = 0
+    queue: std.VecDeque<Vec<u8>> = std.VecDeque.new()
+}
+
+priv fn enqueue(mut m: Media, packet: [u8]) -> Enqueue needs { Native } {
+    if !valid_duration(packet) { return .InvalidPacket }
+    if m.queue.len() >= 6 { return .Full }
+    m.queue.push_back(packet.to_vec())
+    .Queued
+}
+
+priv fn header(m: Media) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(12)
+    out.push_u16_be(0x8078)
+    out.push_u16_be(m.sequence)
+    out.push_u32_be(m.timestamp)
+    out.push_u32_be(m.ssrc)
+    out
+}
+
+priv fn advance(mut m: Media, now: u64) {
+    m.sequence = m.sequence.wrapping_add(1)
+    m.timestamp = m.timestamp.wrapping_add(960)
+    // Absorb normal scheduling jitter, never burst after a missed interval.
+    m.due = if now >= m.due + 20 { now + 20 } else { m.due + 20 }
+}
+
+priv fn transmit(mut m: Media, d: Dave, fd: std.os.Fd, mut counter: u64,
+                 now: u64, request: u64, mut events: Events)
+    needs { Native, std.sys.Net } fails { Failure } {
+    if now < m.due || m.queue.is_empty() { return }
+    if m.key.len() != 32 || counter > 0xffffffff || !secure(d) { fail .Encryption }
+    let .Some(g) = d.group else { fail .Encryption }
+    let .Some(packet) = m.queue.pop_front() else { return }
+    let inner = Vec.zeroed_u8(1400)
+    let n = Sys.encrypt(g, m.ssrc, packet, mut inner)
+    if n <= 0 { fail .Encryption }
+    let nonce = Vec.new<u8>()
+    nonce.push_u32_be(counter.to_u32())
+    nonce.push_bytes(Vec.zeroed_u8(20))
+    counter += 1
+    let datagram = header(m)
+    let sealed = Vec.zeroed_u8(1450)
+    let size = Sys.seal(m.key, nonce, datagram, inner[0..n.to_u64()], mut sealed)
+    if size != n + 16 { fail .Encryption }
+    datagram.push_bytes(sealed[0..size.to_u64()])
+    datagram.push_bytes(nonce[0..4])
+    if !secure(d) { fail .Encryption }
+    let sent = std.sys.Net.send_vectored2(fd, datagram, []) ?? 0
+    if sent != datagram.len() { fail .Transport }
+    post(mut events, .Written { request, sequence: m.sequence, timestamp: m.timestamp })
+    advance(mut m, now)
+}
