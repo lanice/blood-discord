@@ -70,3 +70,26 @@ test "typed events redact credentials even if the peer puts them in names" {
         assert checked == 3
     }
 }
+
+test "requested heartbeats cannot postpone the first unanswered ACK" {
+    let p = Pulse { interval: 1000, due: 200 }
+    record_beat(mut p, 200)
+    record_beat(mut p, 1000)
+    assert !heartbeat(p, 1199)?
+    assert (try heartbeat(p, 1200)) is .Err(.Network)
+}
+
+test "request zero is reserved for a single terminal account failure" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+        let c = Client.open("token")?
+        defer Client.close(move c)
+        c.gateway.online = true
+        c.pending = .Some(Request { target: destination(1, 2), id: 10 })
+        c.join(destination(1, 2), 0)
+        assert c.stopped && c.gateway.token.is_empty() && c.pending.is_none()
+        assert c.next_event() is .Some(.Failed { request: 0, reason: .Protocol })
+        c.resume(destination(1, 2), 2)
+        c.join(destination(1, 2), 3)
+        assert c.next_event().is_none()
+    }
+}

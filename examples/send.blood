@@ -19,6 +19,7 @@ priv fn run(mut client: discord.Client, target: discord.Destination, frames: Vec
     -> u8 needs { discord.Io, std.sys.Stdio } {
     let requested = false
     let ready = false
+    let leaving = false
     let submitted: u64 = 0
     let written: u64 = 0
     let deadline = discord.now_ms() + 30000
@@ -30,7 +31,13 @@ priv fn run(mut client: discord.Client, target: discord.Destination, frames: Vec
                     requested = true
                     client.join(target, 1)
                 }
-                .Voice { request: 1, encrypted, .. } => ready = encrypted
+                .Voice { request: 1, encrypted, .. } => {
+                    if !encrypted && submitted > written {
+                        std.sys.Stdio.eprintln("The call changed with audio outstanding.")
+                        return 1
+                    }
+                    ready = encrypted
+                }
                 .Written { request: 1, .. } => {
                     written += 1
                     deadline = discord.now_ms() + 30000
@@ -39,15 +46,28 @@ priv fn run(mut client: discord.Client, target: discord.Destination, frames: Vec
                     std.sys.Stdio.eprintln("Discord failed ($reason)")
                     return 1
                 }
-                .Interrupted | .ChannelRemoved(_) | .GuildRemoved(_) => {
-                    std.sys.Stdio.eprintln("Directory or connection changed. Stopping.")
+                .ChannelRemoved(id) if id == target.channel => {
+                    std.sys.Stdio.eprintln("The target channel disappeared.")
+                    return 1
+                }
+                .GuildRemoved(id) if id == target.guild => {
+                    std.sys.Stdio.eprintln("The target server is unavailable.")
+                    return 1
+                }
+                .Interrupted => {
+                    std.sys.Stdio.eprintln("Connection interrupted. Stopping.")
                     return 1
                 }
                 _ => {}
             }
         }
-        if written == frames.len() {
-            std.sys.Stdio.eprintln("$written encrypted UDP writes. Confirm reception with a listener.")
+        if !leaving && written == frames.len() {
+            client.leave()
+            leaving = true
+            deadline = discord.now_ms() + 12000
+        }
+        if leaving && !client.is_leaving() {
+            std.sys.Stdio.eprintln("$written encrypted UDP writes. Left the channel. Confirm reception with a listener.")
             return 0
         }
         while ready && submitted < frames.len() && client.buffered_ms() < 60 {

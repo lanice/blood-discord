@@ -69,6 +69,9 @@ priv fn pump(mut c: Client, now: u64) needs { Io } fails { Failure } {
 
 priv fn stop(mut c: Client) needs { Native, std.sys.Net } {
     c.stopped = true
+    c.pending = .None
+    c.leaving = .None
+    c.gateway.online = false
     release(mut c.gateway.wire)
     invalidate(mut c.gateway)
     std.text.zeroize(mut c.gateway.token)

@@ -57,11 +57,11 @@ test "channel selection never sends a denied join and confirms only our own expl
         c.leaving = .Some(Leave { guild: 1, due: 100 })
         for bad in [r#"{"guild_id":"1","user_id":"22"}"#, r#"{"guild_id":"1","user_id":"20","channel_id":null}"#] {
             route_event(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: std.json.Value.parse(bad)? }, 10)?
-            assert c.leaving.is_some()
+            assert c.is_leaving()
         }
         let left = std.json.Value.parse(r#"{"guild_id":"1","user_id":"22","channel_id":null}"#)?
         route_event(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: left }, 20)?
-        assert c.leaving.is_none()
+        assert !c.is_leaving()
     }
 }
 
@@ -121,8 +121,19 @@ test "fresh READY cancels an unconfirmed switch and clears stale directory state
         c.leaving = .Some(Leave { guild: 3, due: 7 })
         let ready = std.json.Value.parse(r#"{"user":{"id":"22","bot":true,"username":"Bot"}}"#)?
         dispatch(mut c, Dispatch { kind: "READY", data: ready }, 8)?
-        assert c.leaving.is_none() && c.pending.is_none()
+        assert !c.is_leaving() && c.pending.is_none()
         assert c.next_event() is .Some(.Restored)
         assert c.next_event() is .Some(.Failed { request: 77, reason: .Removed })
+    }
+}
+
+test "a voice handshake never starts UDP before Hello" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Random.Fixed } {
+        let c = Client.open("token")?
+        defer Client.close(move c)
+        c.call.link.phase = .Identifying
+        let early = std.json.Value.parse(r#"{"op":2,"d":{"ssrc":1,"port":5,"ip":"127.0.0.1","modes":[]}}"#)?
+        assert (try voice_json(mut c.call, mut c.udp, early, 22, 100)) is .Err(.Protocol)
+        assert c.udp.is_none()
     }
 }

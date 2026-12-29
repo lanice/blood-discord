@@ -116,12 +116,12 @@ priv fn pulse(data: std.json.Value, now: u64, jitter: bool) -> Pulse needs { std
 }
 
 priv fn heartbeat(p: Pulse, now: u64) -> bool fails { Failure } {
-    if p.interval == 0 || p.due > now { return false }
+    if p.interval == 0 { return false }
     if p.outstanding is .Some(sent) && now >= sent + p.interval { fail .Network }
-    true
+    now >= p.due
 }
 
 priv fn record_beat(mut p: Pulse, now: u64) {
-    p.outstanding = .Some(now)
+    if p.outstanding.is_none() { p.outstanding = .Some(now) }
     p.due = now + p.interval
 }

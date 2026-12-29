@@ -153,6 +153,7 @@ priv fn reset_epoch(mut link: Link, channel: u64, bot: u64) needs { Native } fai
 priv fn voice_json(mut call: Call, mut socket: Option<std.os.Fd>, v: std.json.Value, bot: u64, now: u64)
     needs { Io } fails { Failure } {
     let op = number(v, "op")
+    if op != 8 && call.link.clock.interval == 0 { fail .Protocol }
     let data = field(v, "d")
     if field(v, "seq").as_u64() is .Some(s) {
         if s > 65535 { fail .Protocol }

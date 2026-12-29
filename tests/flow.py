@@ -9,12 +9,16 @@ import ssl
 import struct
 import sys
 import time
+from itertools import pairwise
 from pathlib import Path
 
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 lib = ct.CDLL(os.environ["RECEIVER"])
+for function in (lib.execute, lib.finish):
+    function.argtypes = ()
+    function.restype = None
 lib.verify.argtypes = (ct.c_char_p, ct.c_size_t, ct.c_char_p, ct.c_size_t)
 example = "--example" in sys.argv
 rotate_at = int(os.environ["ROTATE"])
@@ -146,7 +150,9 @@ class Service(asyncio.DatagramProtocol):
             elif msg["op"] == 1:
                 await ws.send('{"op":11}')
             elif example and msg["op"] == 4 and data["channel_id"] is None:
+                assert not self.left and len(self.received) == 105
                 self.left = True
+                await self.state(None)
             else:
                 assert (
                     msg["op"] == 4 and data["channel_id"] == "90" and data["self_deaf"]
@@ -327,7 +333,7 @@ async def main():
     ):
         elapsed = batch[-1][0] - batch[0][0]
         drift = elapsed - (len(batch) - 1) * 0.02
-        longest = max(b[0] - a[0] for a, b in zip(batch, batch[1:]))
+        longest = max(b[0] - a[0] for a, b in pairwise(batch))
         print(
             f"{len(batch)} packets in {elapsed:.3f}s, longest interval {longest * 1000:.1f}ms"
         )

@@ -16,6 +16,7 @@ opus.opus_encode_float.argtypes = [
     c.c_char_p,
     c.c_int,
 ]
+opus.opus_encoder_destroy.restype = None
 opus.opus_encoder_destroy.argtypes = [c.c_void_p]
 error = c.c_int()
 encoder = opus.opus_encoder_create(48000, 2, 2049, c.byref(error))

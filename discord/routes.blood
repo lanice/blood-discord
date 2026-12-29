@@ -99,6 +99,7 @@ priv fn own_state(mut c: Client, data: std.json.Value, now: u64) needs { Native,
         std.text.zeroize(mut c.call.token)
         post(mut c.events, .Voice { request: c.call.request, transport: false, encrypted: false })
     }
+    std.text.zeroize(mut c.call.session)
     c.call.session = session
 }
 
@@ -144,6 +145,7 @@ priv fn drive_voice(mut c: Client, now: u64) needs { Io } fails { Failure } {
     if c.call.link.phase == .Waiting && now >= c.call.link.deadline { fail .Transport }
     voice_step(mut c.call, mut c.udp, c.directory.bot, now)?
     if c.call.link.phase != .Active || !c.call.link.wire.drained || c.events.overflow { return }
+    if c.call.link.media.key.len() != 32 || c.nonce > 0xffffffff { fail .Encryption }
     let encrypted = secure(c.call.link.dave)
     if c.call.link.reported != .Some(encrypted) {
         c.call.link.reported = .Some(encrypted)
@@ -157,6 +159,9 @@ priv fn drive_voice(mut c: Client, now: u64) needs { Io } fails { Failure } {
     transmit(mut c.call.link.media, c.call.link.dave, fd, mut c.nonce, c.call.request, mut c.events)?
 }
 
+/// True while waiting for the prior channel's confirmed departure.
+pub fn Client.is_leaving(c: Client) -> bool { c.leaving.is_some() }
+
 /// Stop the local stream immediately. A switch waits for the null state echo.
 pub fn Client.leave(mut c: Client) needs { Native, std.sys.Net, std.sys.Clock } {
     c.pending = .None
@@ -166,23 +171,35 @@ pub fn Client.leave(mut c: Client) needs { Native, std.sys.Net, std.sys.Clock } 
     }
 }
 
+priv fn usable_request(mut c: Client, request: u64) -> bool needs { Native, std.sys.Net } {
+    if c.stopped { return false }
+    if request == 0 {
+        stop(mut c)
+        post(mut c.events, .Failed { request: 0, reason: .Protocol })
+        return false
+    }
+    if !c.gateway.online {
+        post(mut c.events, .Failed { request, reason: .Network })
+        return false
+    }
+    true
+}
+
 /// Use a distinct nonzero request number for each selection or resume.
 pub fn Client.join(mut c: Client, target: Destination, request: u64) needs { Native, std.sys.Net, std.sys.Clock } {
-    if !c.gateway.online || c.stopped || request == 0 {
-        post(mut c.events, .Failed { request, reason: .Protocol })
-        return
-    }
+    if !usable_request(mut c, request) { return }
     c.leave()
     c.pending = .Some(Request { target, id: request })
 }
 
 /// Only resume an existing voice session. This cannot issue a Gateway join.
 pub fn Client.resume(mut c: Client, target: Destination, request: u64) needs { Native, std.sys.Net, std.sys.Clock } {
-    if c.stopped || !c.gateway.online || c.call.request == 0 || c.call.session.is_empty() {
+    if !usable_request(mut c, request) { return }
+    if c.call.request == 0 || c.call.session.is_empty() {
         post(mut c.events, .Failed { request, reason: .Removed })
         return
     }
-    if target != c.call.target || request == 0 {
+    if target != c.call.target {
         post(mut c.events, .Failed { request, reason: .Moved })
         return
     }
@@ -204,6 +221,7 @@ pub fn Client.buffered_ms(c: Client) -> u64 { c.call.link.media.queue.len() * 20
 /// Queue one Opus packet. Written events confirm local UDP writes only.
 pub fn Client.send(mut c: Client, packet: [u8]) -> Enqueue needs { Native } {
     if c.stopped || c.events.overflow || !c.gateway.online || c.call.link.phase != .Active ||
+        c.call.link.media.key.len() != 32 || c.nonce > 0xffffffff ||
         c.call.link.reported != .Some(true) || !secure(c.call.link.dave) { return .NotReady }
     enqueue(mut c.call.link.media, packet)
 }
