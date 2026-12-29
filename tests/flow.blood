@@ -19,6 +19,7 @@ test "independent listener authenticates paced writes before and after membershi
         let second = false
         let transition = false
         let blocked_queue = false
+        let crossed = false
         let packet: [u8; 3] = [0xf8, 0xff, 0xfe]
         while now_ms() < end && !removed {
             c.step()
@@ -44,7 +45,12 @@ test "independent listener authenticates paced writes before and after membershi
                             blocked = true
                         }
                     }
-                    .Written { .. } => written += 1
+                    .Written { .. } => {
+                        written += 1
+                        if written == ROTATE + 6 {
+                            assert crossed && c.call.link.dave.pending.is_none()
+                        }
+                    }
                     .Failed { reason: .Transport, .. } if resumes < 2 => {
                         assert c.send(packet) == .NotReady
                         ready = false
@@ -54,6 +60,13 @@ test "independent listener authenticates paced writes before and after membershi
                     .Failed { reason: .Removed, .. } => removed = true
                     .Failed { reason, .. } => { assert reason == .Removed }
                     .Guild { name, .. } if name == "transition" => transition = true
+                    .Guild { name, .. } if name == "crossover" => {
+                        assert c.call.link.dave.pending == .Some(7)
+                        assert written == ROTATE + 5 && c.buffered_ms() == 0
+                        assert c.send(packet) == .Queued && c.buffered_ms() == 20
+                        accepted += 1
+                        crossed = true
+                    }
                     .Guild { name, .. } if name == "blocked" => {
                         assert c.send(packet) == .Queued
                         blocked_queue = true

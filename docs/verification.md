@@ -60,9 +60,13 @@ empty success markers. Review the logs for packet counts and timing.
   timestamps, SSRC, nonce uniqueness, pacing and bounded queuing. It rejects
   any join for the denied and full channels. It checks a 4015 resume, withholds
   a voice ACK while sending a stale one, and requires a second checked resume.
-  It tries to provoke a write during a partial control message, removes the
-  bot and moves it following an explicit rejoin. The regular run verifies 205 packets plus
-  105 from the example, including its five silence packets.
+  During rekey it authenticates five packets with the old decoder. Then it
+  fragments the execute message, queues one more packet, destroys the old
+  decoder and verifies that only the new decoder receives that packet.
+  It also tries to provoke a write during a partial control message before
+  removal, then moves the bot following an explicit rejoin. The regular run
+  verifies 205 packets plus 105 from the example, including its five silence
+  packets.
 * The optional five-minute soak verifies 15,000 packets with the same
   handshake and rekey. It measures the continuous sections separately
   from the intentional hold for the transition and reconnect. Each

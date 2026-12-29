@@ -253,10 +253,26 @@ class Service(asyncio.DatagramProtocol):
                     while len(self.received) < rotate_at + 5:
                         await asyncio.sleep(0.002)
                 self.phase = 0
-                lib.execute()
-                await ws.send(json.dumps({"op": 22, "seq": 5, "d": data}))
+
+                async def execute(transition):
+                    # Hold a packet in the client's plaintext queue across
+                    # activation. The old decoder is destroyed before release.
+                    yield '{"op":22,"seq":5,"d":'
+                    await asyncio.sleep(0.08)
+                    await self.dispatch("GUILD_UPDATE", id="10", name="crossover")
+                    await asyncio.sleep(0.08)
+                    assert len(self.received) == rotate_at + 5
+                    lib.execute()
+                    self.phase = 2
+                    yield json.dumps(transition) + "}"
+
+                await ws.send(execute(data))
             elif op == 3:
-                if data["seq_ack"] == 5 and self.resumes == 0:
+                if (
+                    data["seq_ack"] == 5
+                    and self.resumes == 0
+                    and len(self.received) == rotate_at + 6
+                ):
                     self.speaking = False
                     await ws.close(4015)
                 elif self.resumes == 1:
@@ -356,7 +372,7 @@ async def main():
             and stamp == (packets[0][2] + i * 960) % 2**32
         )
     for batch in (
-        [packets[:100]] if example else [packets[:rotate_at], packets[rotate_at + 5 :]]
+        [packets[:100]] if example else [packets[:rotate_at], packets[rotate_at + 6 :]]
     ):
         elapsed = batch[-1][0] - batch[0][0]
         drift = elapsed - (len(batch) - 1) * 0.02
