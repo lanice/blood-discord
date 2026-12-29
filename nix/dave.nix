@@ -47,6 +47,9 @@ stdenv.mkDerivation {
   ];
   cmakeFlags = [
     "-DBUILD_SHARED_LIBS=ON"
+    # Keep the statically linked MLS implementation private. Interposed
+    # C++ globals otherwise get destructed twice in multi-SDK processes.
+    "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--exclude-libs,ALL"
     "-DPERSISTENT_KEYS=OFF"
   ];
   passthru = { inherit mlspp; };
