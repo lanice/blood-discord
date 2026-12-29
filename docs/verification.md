@@ -32,10 +32,21 @@ nix flake check -L
 nix build .#soak --no-link -L
 ```
 
-To force a repeat of an already built peer suite use
-`nix build .#checks.x86_64-linux.probe --no-link --rebuild -L` or
-`nix build .#soak --no-link --rebuild -L`. The probe and soak produce
-empty success markers. Review the logs for packet counts and timing.
+The flake runs the short suite twice. The `probe` check uses the production
+binding. The `bindings` check rebuilds the C and C++ bridge with GCC AddressSanitizer
+and UndefinedBehaviorSanitizer. It links the sanitizer runtime first and
+loads it ahead of the test redirect in the child process. This covers the
+bridge code. Third-party library internals are outside the instrumentation.
+
+To force a repeat of an already built suite, use the commands below. These
+builds produce empty success markers. Review the logs for packet counts
+and timing.
+
+```sh
+nix build .#checks.x86_64-linux.probe --no-link --rebuild -L
+nix build .#checks.x86_64-linux.bindings --no-link --rebuild -L
+nix build .#soak --no-link --rebuild -L
+```
 
 * The unit tests use synthetic dispatches, explicit timestamps and test
   clocks. They cover rate limits, invalid sessions, permission precedence,

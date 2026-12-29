@@ -1,5 +1,7 @@
 {
   runCommand,
+  stdenv,
+  writeShellScript,
   lib,
   blood,
   llvmPackages_21,
@@ -9,12 +11,40 @@
   native,
   listener,
   soak ? false,
+  sanitize ? false,
 }:
 let
+  binding =
+    if sanitize then
+      native.overrideAttrs {
+        pname = "discord-io-instrumented";
+        NIX_CFLAGS_COMPILE = "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer";
+        dontStrip = true;
+      }
+    else
+      native;
+  # Load ASan before the test socket shim. Some test subprocesses have
+  # an empty environment, so link the runtime first in executables too.
+  # Keep both preloads out of Clang and its linker.
+  asan = "${stdenv.cc.cc.lib}/lib/libasan.so";
+  clang = "${llvmPackages_21.clang}/bin/clang";
+  instrumented = writeShellScript "clang" ''
+    unset LD_PRELOAD
+    export NIX_LDFLAGS_BEFORE="--no-as-needed ${asan}"
+    exec ${clang} "$@"
+  '';
   rotate = if soak then 7500 else 100;
   packets = if soak then 15000 else 205;
 in
-runCommand (if soak then "discord-soak" else "discord-probe")
+runCommand
+  (
+    if soak then
+      "discord-soak"
+    else if sanitize then
+      "discord-bindings"
+    else
+      "discord-probe"
+  )
   {
     nativeBuildInputs = [
       blood
@@ -22,11 +52,13 @@ runCommand (if soak then "discord-soak" else "discord-probe")
       openssl
       (python3.withPackages (p: [ p.websockets ]))
     ];
-    buildInputs = [ native ];
+    buildInputs = [ binding ];
+    BLOOD_CC = if sanitize then instrumented else clang;
+    TEST_PRELOAD = lib.optionalString sanitize "${asan}:";
   }
   ''
-    export HOME=$TMPDIR BLOOD_OFFLINE=1 BLOOD_NO_VERDICT_CACHE=1 BLOOD_CC=${llvmPackages_21.clang}/bin/clang
-    export NIX_LDFLAGS="-rpath ${native}/lib $NIX_LDFLAGS"
+    export HOME=$TMPDIR BLOOD_OFFLINE=1 BLOOD_NO_VERDICT_CACHE=1
+    export NIX_LDFLAGS="-rpath ${binding}/lib $NIX_LDFLAGS"
     mkdir candidate
     cd candidate
     cp -r --no-preserve=mode ${../discord} discord

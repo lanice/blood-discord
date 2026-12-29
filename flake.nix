@@ -29,21 +29,12 @@
       curl = native.curl;
       listener = pkgs.callPackage ./nix/listener.nix { inherit dave; };
       native = pkgs.callPackage ./nix/native.nix { inherit dave; };
-      probe =
-        soak:
-        pkgs.callPackage ./nix/probe.nix {
-          inherit
-            blood
-            native
-            listener
-            soak
-            ;
-        };
+      probe = options: pkgs.callPackage ./nix/probe.nix ({ inherit blood native listener; } // options);
     in
     {
       packages.x86_64-linux = {
         default = native;
-        soak = probe true;
+        soak = probe { soak = true; };
         inherit
           blood
           dave
@@ -52,7 +43,10 @@
           listener
           ;
       };
-      checks.x86_64-linux.probe = probe false;
+      checks.x86_64-linux = {
+        probe = probe { };
+        bindings = probe { sanitize = true; };
+      };
       devShells.x86_64-linux.default = pkgs.mkShell {
         packages = [
           blood

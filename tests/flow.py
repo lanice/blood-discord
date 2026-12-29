@@ -329,7 +329,9 @@ async def main():
         lambda: peer, local_addr=("127.0.0.1", 30444)
     )
     async with serve(peer.route, "127.0.0.1", 30443, ssl=ctx, process_request=http):
-        os.environ["LD_PRELOAD"] = os.path.abspath("redirect.so")
+        os.environ["LD_PRELOAD"] = os.environ.get("TEST_PRELOAD", "") + os.path.abspath(
+            "redirect.so"
+        )
         if example:
             child = await asyncio.create_subprocess_exec(
                 "./sender",

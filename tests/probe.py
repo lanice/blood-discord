@@ -47,7 +47,9 @@ async def main():
         await stack.enter_async_context(
             serve(bot.gateway, "127.0.0.1", 30443, ssl=ctx, process_request=bot.http)
         )
-        os.environ["LD_PRELOAD"] = os.path.abspath("redirect.so")
+        os.environ["LD_PRELOAD"] = os.environ.get("TEST_PRELOAD", "") + os.path.abspath(
+            "redirect.so"
+        )
         child = await asyncio.create_subprocess_exec(
             "blood",
             "test",
