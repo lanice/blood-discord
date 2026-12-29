@@ -1,0 +1,182 @@
+"""A separate Voice v8 server, MLS service and authenticated UDP receiver."""
+import asyncio
+import ctypes as ct
+import json
+import os
+import socket
+import ssl
+import struct
+import time
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
+
+lib = ct.CDLL(os.environ["RECEIVER"])
+lib.verify.argtypes = (ct.c_char_p, ct.c_size_t)
+for name in ("setup", "welcome", "invite", "install"):
+    fn = getattr(lib, name)
+    fn.restype = ct.c_size_t
+    fn.argtypes = [ct.c_char_p] + ([ct.c_char_p, ct.c_size_t] if name in ("welcome", "install") else [])
+
+def message(fn, *args):
+    out = ct.create_string_buffer(65536)
+    n = fn(out, *args)
+    assert 0 < n < len(out)
+    return out.raw[:n]
+
+MODE = "aead_xchacha20_poly1305_rtpsize"
+
+class Service(asyncio.DatagramProtocol):
+    def __init__(self):
+        self.seq = 0
+        self.received = []
+        self.speaking = False
+        self.resumed = False
+        self.joins = 0
+        self.failed = False
+        self.phase = 0
+
+    def connection_made(self, transport):
+        self.udp = transport
+
+    def datagram_received(self, data, addr):
+        try:
+            if data == struct.pack("!HHI66x", 1, 70, 98):
+                self.port = addr[1]
+                self.udp.sendto(struct.pack("!HHI64sH", 2, 70, 98, b"127.0.0.1", addr[1]), addr)
+                return
+            assert self.speaking and self.phase in (1, 2) and lib.verify(data, len(data)) == 1
+            header, seq, stamp, source = struct.unpack_from("!HHII", data)
+            assert header == 0x8078 and source == 98
+            self.received.append((time.monotonic(), seq, stamp, data[-4:]))
+            if len(self.received) == 100:
+                self.phase = 0
+                asyncio.create_task(self.rotate())
+            if len(self.received) == 200:
+                asyncio.create_task(self.state(None))
+        except Exception:
+            self.failed = True
+            raise
+
+    async def rotate(self):
+        await self.voice.send(json.dumps(dict(op=11, d=dict(user_ids=["44"]))))
+        await self.voice.send(struct.pack("!HB", 3, 27)+message(lib.invite))
+
+    async def dispatch(self, kind, **data):
+        self.seq += 1
+        await self.gateway.send(json.dumps(dict(op=0, t=kind, s=self.seq, d=data)))
+
+    async def state(self, room):
+        await self.dispatch("VOICE_STATE_UPDATE", user_id="42", guild_id="10", channel_id=room, session_id="voice")
+
+    async def account(self, ws):
+        self.gateway = ws
+        await ws.send('{"op":10,"d":{"heartbeat_interval":700}}')
+        async for frame in ws:
+            msg = json.loads(frame)
+            data = msg["d"]
+            if msg["op"] == 2:
+                assert data["token"] == "media-canary" and data["intents"] == 129
+                await self.dispatch("READY", user=dict(id="42", username="Bot", bot=True),
+                                    session_id="a", resume_gateway_url="wss://gateway.discord.gg")
+                await self.dispatch("GUILD_CREATE", id="10", name="room",
+                                    roles=[dict(id="10", permissions="3146752")],
+                                    members=[dict(user=dict(id="42"), roles=[])],
+                                    channels=[dict(id="90", name="talk", type=2)])
+            elif msg["op"] == 1:
+                await ws.send('{"op":11}')
+            else:
+                assert msg["op"] == 4 and data["channel_id"] == "90" and data["self_deaf"]
+                self.joins += 1
+                await self.state("90")
+                await self.dispatch("VOICE_SERVER_UPDATE", guild_id="10", token="voice-canary",
+                                    endpoint="voice.discord.media:443")
+
+    async def call(self, ws):
+        self.voice = ws
+        await ws.send('{"op":8,"d":{"heartbeat_interval":400}}')
+        async for frame in ws:
+            if isinstance(frame, bytes):
+                if frame[0] == 26:
+                    await asyncio.sleep(0.15)
+                    assert not self.received
+                    await ws.send(json.dumps(dict(op=11, d=dict(user_ids=["43"]))))
+                    await ws.send(struct.pack("!HB", 1, 25)+message(lib.setup))
+                    welcome = message(lib.welcome, frame[1:], len(frame)-1)
+                    self.phase = 1
+                    await ws.send(struct.pack("!HBH", 2, 30, 0)+welcome)
+                else:
+                    assert frame[0] == 28
+                    commit = message(lib.install, frame[1:], len(frame)-1)
+                    await ws.send(struct.pack("!HBH", 4, 29, 7)+commit)
+                continue
+            msg = json.loads(frame)
+            op, data = msg["op"], msg["d"]
+            if op in (0, 7):
+                assert data["session_id"] == "voice" and data["token"] == "voice-canary"
+            if op == 0:
+                assert data["user_id"] == "42" and data["max_dave_protocol_version"] == 1
+                await ws.send(json.dumps(dict(op=2,d=dict(ssrc=98, ip="127.0.0.1", port=30444, modes=[MODE]))))
+            elif op == 1:
+                assert data["data"] == dict(address="127.0.0.1", port=self.port, mode=MODE)
+                await ws.send(json.dumps(dict(op=4,d=dict(mode=MODE, secret_key=[73]*32, dave_protocol_version=1))))
+            elif op == 5:
+                self.speaking = data["speaking"] == 1 and data["ssrc"] == 98
+                if self.resumed:
+                    self.phase = 2
+                    await self.dispatch("GUILD_UPDATE", id="10", name="rotated")
+            elif op == 23:
+                assert data["transition_id"] == 7
+                await ws.send(json.dumps(dict(op=22,seq=5,d=data)))
+            elif op == 3:
+                if data["seq_ack"] == 5 and not self.resumed:
+                    self.speaking = False
+                    await ws.close(4015)
+                else:
+                    await ws.send(json.dumps(dict(op=6, d=data)))
+            elif op == 7:
+                assert data["seq_ack"] == 5
+                self.resumed = True
+                await ws.send('{"op":9,"d":null}')
+            else:
+                raise AssertionError(op)
+
+    async def route(self, ws):
+        try:
+            if ws.request.path == "/?v=8":
+                await self.call(ws)
+            else:
+                await self.account(ws)
+        except ConnectionClosed:
+            return
+        except Exception:
+            self.failed = True
+            raise
+
+def http(ws, req):
+    if req.path.endswith("/gateway/bot"):
+        assert req.headers["Authorization"] == "Bot media-canary"
+        return ws.respond(200, json.dumps(dict(url="wss://gateway.discord.gg", shards=1,
+                          session_start_limit=dict(remaining=5, max_concurrency=1))))
+
+async def main():
+    assert [name for _, name in socket.if_nameindex()] == ["lo"]
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain("trusted.pem", "trusted.key")
+    peer = Service()
+    udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(lambda: peer, local_addr=("127.0.0.1",30444))
+    async with serve(peer.route, "127.0.0.1", 30443, ssl=ctx, process_request=http):
+        os.environ["LD_PRELOAD"] = os.path.abspath("redirect.so")
+        child = await asyncio.create_subprocess_exec("blood","test","--release","--show-output","-k","independent listener")
+        rc = await child.wait()
+        print(len(peer.received), "authenticated packets")
+        assert rc == 0 and not peer.failed and peer.joins == 1 and peer.resumed
+    udp.close()
+    lib.finish()
+    packets = peer.received
+    assert len(packets) == len(set(p[3] for p in packets)) == 200
+    for i, (_, seq, stamp, _) in enumerate(packets):
+        assert seq == (packets[0][1]+i)%65536 and stamp == (packets[0][2]+i*960)%2**32
+    for batch in packets[:100], packets[100:]:
+        assert 1.90 < batch[-1][0]-batch[0][0] < 2.2
+
+asyncio.run(main())

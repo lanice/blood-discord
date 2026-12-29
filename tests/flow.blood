@@ -1,0 +1,63 @@
+namespace discord
+
+test "independent listener authenticates paced writes before and after membership change" {
+    provide { Native, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+        let c = Client.open("media-canary")?
+        defer Client.close(move c)
+        let end = now_ms() + 12000
+        let room = destination(10, 90)
+        let accepted: u64 = 0
+        let written: u64 = 0
+        let blocked = false
+        let full = false
+        let resumed = false
+        let removed = false
+        let ready = false
+        let second = false
+        let packet: [u8; 3] = [0xf8, 0xff, 0xfe]
+        while now_ms() < end && !removed {
+            c.step()
+            while c.next_event() is .Some(event) {
+                assert !std.text.contains("$event", "canary")
+                match event {
+                    .ChannelChanged(ch) if ch.target == room => c.join(room, 1)
+                    .Voice { encrypted, .. } => {
+                        ready = encrypted
+                        if !ready {
+                            assert c.send(packet) == .NotReady
+                            blocked = true
+                        }
+                    }
+                    .Written { .. } => written += 1
+                    .Failed { reason: .Transport, .. } if !resumed => {
+                        assert c.send(packet) == .NotReady
+                        ready = false
+                        resumed = true
+                        c.resume(room, 2)
+                    }
+                    .Failed { reason: .Removed, .. } => removed = true
+                    .Failed { reason, .. } => { assert reason == .Removed }
+                    .Guild { name, .. } if name == "rotated" => second = true
+                    _ => {}
+                }
+            }
+            if ready && !removed {
+                let limit: u64 = if second { 200 } else { 100 }
+                while accepted < limit {
+                    let status = c.send(packet)
+                    if status == .Full { full = true
+                        break }
+                    assert status == .Queued
+                    accepted += 1
+                    assert c.buffered_ms() <= 120
+                }
+            }
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        assert written == 200
+        assert accepted == written && full && blocked && second && resumed && removed
+        assert c.buffered_ms() == 0 && c.send(packet) == .NotReady
+        c.resume(room, 3)
+        assert c.next_event() is .Some(.Failed { reason: .Removed, .. })
+    }
+}
