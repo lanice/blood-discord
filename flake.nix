@@ -29,10 +29,21 @@
       curl = native.curl;
       listener = pkgs.callPackage ./nix/listener.nix { inherit dave; };
       native = pkgs.callPackage ./nix/native.nix { inherit dave; };
+      probe =
+        soak:
+        pkgs.callPackage ./nix/probe.nix {
+          inherit
+            blood
+            native
+            listener
+            soak
+            ;
+        };
     in
     {
       packages.x86_64-linux = {
         default = native;
+        soak = probe true;
         inherit
           blood
           dave
@@ -41,43 +52,7 @@
           listener
           ;
       };
-      checks.x86_64-linux.probe =
-        pkgs.runCommand "discord-probe"
-          {
-            nativeBuildInputs = [
-              blood
-              pkgs.llvmPackages_21.clang
-              pkgs.openssl
-              (pkgs.python3.withPackages (p: [ p.websockets ]))
-            ];
-            buildInputs = [ native ];
-          }
-          ''
-            export HOME=$TMPDIR BLOOD_OFFLINE=1 BLOOD_CC=${pkgs.llvmPackages_21.clang}/bin/clang
-            export NIX_LDFLAGS="-rpath ${native}/lib $NIX_LDFLAGS"
-            mkdir candidate
-            cd candidate
-            cp -r --no-preserve=mode ${./discord} discord
-            cp -r --no-preserve=mode ${./examples} examples
-            cp ${./workspace.blood} workspace.blood
-            cp ${./package.lock} package.lock
-            cp ${./tests/probe.blood} discord/probe_tests.blood
-            source ${./tests/certs.sh}
-            clang -shared -fPIC ${./tests/redirect.c} -ldl -o redirect.so
-            export PYTHONPATH=${./tests} RECEIVER=${listener}/listener.so
-            python3 ${./tests/probe.py}
-            cp ${./tests/flow.blood} discord/flow_tests.blood
-            blood build example.send.main --release -o sender
-            OPUS_LIBRARY=${pkgs.libopus}/lib/libopus.so.0 python3 examples/diagnostic.py >frames.bin
-            for mode in --test --example; do
-              result=0
-              timeout 60 python3 ${./tests/flow.py} "$mode" >flow.log 2>&1 || result=$?
-              if grep -q canary flow.log; then echo "Credential exposure"; exit 1; fi
-              cat flow.log
-              test "$result" = 0
-            done
-            touch $out
-          '';
+      checks.x86_64-linux.probe = probe false;
       devShells.x86_64-linux.default = pkgs.mkShell {
         packages = [
           blood

@@ -17,6 +17,8 @@ from websockets.exceptions import ConnectionClosed
 lib = ct.CDLL(os.environ["RECEIVER"])
 lib.verify.argtypes = (ct.c_char_p, ct.c_size_t, ct.c_char_p, ct.c_size_t)
 example = "--example" in sys.argv
+rotate_at = int(os.environ["ROTATE"])
+total = int(os.environ["PACKETS"])
 silence = bytes.fromhex("f8fffe")
 expected = []
 if example:
@@ -28,7 +30,7 @@ if example:
     assert len(expected) == 100
     expected.extend([silence] * 5)
 else:
-    expected = [silence] * 205
+    expected = [silence] * total
 for name in ("setup", "welcome", "invite", "install"):
     fn = getattr(lib, name)
     fn.restype = ct.c_size_t
@@ -75,9 +77,9 @@ class Service(asyncio.DatagramProtocol):
             header, seq, stamp, source = struct.unpack_from("!HHII", data)
             assert header == 0x8078 and source == 98
             self.received.append((time.monotonic(), seq, stamp, data[-4:]))
-            if not example and len(self.received) == 100:
+            if not example and len(self.received) == rotate_at:
                 asyncio.create_task(self.rotate())
-            if len(self.received) == 205:
+            if not example and len(self.received) == total:
                 asyncio.create_task(self.remove())
         except Exception:
             self.failed = True
@@ -224,7 +226,7 @@ class Service(asyncio.DatagramProtocol):
                 assert data["transition_id"] == 7
                 await self.dispatch("GUILD_UPDATE", id="10", name="transition")
                 async with asyncio.timeout(1):
-                    while len(self.received) < 105:
+                    while len(self.received) < rotate_at + 5:
                         await asyncio.sleep(0.002)
                 self.phase = 0
                 lib.execute()
@@ -298,6 +300,8 @@ async def main():
                 "test",
                 "--release",
                 "--show-output",
+                "--timeout",
+                str(30 + total // 50),
                 "-k",
                 "independent listener",
             )
@@ -318,8 +322,17 @@ async def main():
             seq == (packets[0][1] + i) % 65536
             and stamp == (packets[0][2] + i * 960) % 2**32
         )
-    for batch in [packets[:100]] if example else [packets[:100], packets[105:]]:
-        assert 1.90 < batch[-1][0] - batch[0][0] < 2.2
+    for batch in (
+        [packets[:100]] if example else [packets[:rotate_at], packets[rotate_at + 5 :]]
+    ):
+        elapsed = batch[-1][0] - batch[0][0]
+        drift = elapsed - (len(batch) - 1) * 0.02
+        longest = max(b[0] - a[0] for a, b in zip(batch, batch[1:]))
+        print(
+            f"{len(batch)} packets in {elapsed:.3f}s, longest interval {longest * 1000:.1f}ms"
+        )
+        assert -0.08 < drift < (0.22 if len(batch) <= 100 else 0.50)
+        assert longest < 0.20
 
 
 asyncio.run(main())

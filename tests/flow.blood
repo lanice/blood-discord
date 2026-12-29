@@ -4,7 +4,7 @@ test "independent listener authenticates paced writes before and after membershi
     provide { Native, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
         let c = Client.open("media-canary")?
         defer Client.close(move c)
-        let end = now_ms() + 12000
+        let end = now_ms() + 12000 + PACKETS * 20
         let room = destination(10, 90)
         let accepted: u64 = 0
         let written: u64 = 0
@@ -49,7 +49,7 @@ test "independent listener authenticates paced writes before and after membershi
                 }
             }
             if ready && !removed {
-                let limit: u64 = if second { 205 } else if transition { 105 } else { 100 }
+                let limit: u64 = if second { PACKETS } else if transition { ROTATE + 5 } else { ROTATE }
                 while accepted < limit {
                     let status = c.send(packet)
                     if status == .Full {
@@ -63,7 +63,7 @@ test "independent listener authenticates paced writes before and after membershi
             }
             std.sys.Clock.sleep(std.time.millis(2))
         }
-        assert written == 205 && blocked_queue
+        assert written == PACKETS && blocked_queue
         assert accepted == written && full && blocked && second && resumed && removed
         assert c.buffered_ms() == 0 && c.send(packet) == .NotReady
         c.resume(room, 3)
