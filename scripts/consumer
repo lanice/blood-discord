@@ -1,44 +1,55 @@
 #!/usr/bin/env bash
-# Run from the checkout root in nix develop.
+# Run from the checkout root in nix develop. Only committed files enter
+# the clone. No workspace membership or inherited package cache is needed.
 set -euo pipefail
-root=$PWD
 revision=$(git rev-parse HEAD)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git clone --bare --quiet --no-local . "$work/snapshot.git"
 mkdir "$work/client"
+git archive "$revision" examples/offline.blood examples/send.blood | tar -x --strip-components=1 -C "$work/client"
 cd "$work/client"
-export BLOOD_PKG_CACHE=$work/packages
-cp "$root"/examples/*.blood .
-manifest() {
-  cat >package.blood <<BLOOD
+export BLOOD_PKG_CACHE=$work/packages GIT_TERMINAL_PROMPT=0
+cat >package.blood <<'BLOOD'
 Package {
     name: "external"
     toolchain: "0.0.26"
     entry: "example.main"
     caps: [.Stdio, .Env, .Fs, .Clock, .Net, .Random]
-    deps: [Dep { name: "discord", caps: [$1], allow_ffi: $2,
-        source: .Git { url: "file://$work/snapshot.git", rev: "$revision", path: "discord" } }]
 }
 BLOOD
-}
-manifest ".Clock, .Net, .Random" true
+blood pkg add "file://$work/snapshot.git" --rev "$revision" --name discord \
+  --path discord --caps Clock,Net,Random --allow-ffi
 blood pkg lock
 grep -F "$revision" package.lock
+grep -F 'hash: "blake3:' package.lock
 cp package.lock pinned
+# Fetch into a second empty cache, then take the remote away.
+export BLOOD_PKG_CACHE=$work/refetched
+blood pkg fetch
+mv "$work/snapshot.git" "$work/unavailable.git"
+export BLOOD_OFFLINE=1
 blood pkg fetch --offline
 blood check
 blood build example.main --release -o offline
-./offline
+env -u LD_LIBRARY_PATH ./offline
 blood build example.send.main --release -o sender
 code=0
-./sender </dev/null || code=$?
+env -u LD_LIBRARY_PATH ./sender </dev/null || code=$?
 test "$code" = 2
-ldd ./sender | grep libdiscord_io
+env -u LD_LIBRARY_PATH ldd ./sender >links
+grep libdiscord_io links
+grep libdave links
+grep libssl.so.3 links
+if grep -Ei 'not found|libdpp' links; then exit 1; fi
 cmp pinned package.lock
-manifest ".Clock, .Net, .Random" false
+
+# Negative controls. A locked grant cannot silently exceed the manifest.
+cp package.blood granted
+sed 's/allow_ffi: true/allow_ffi: false/' granted >package.blood
 if blood check >diag 2>&1; then exit 1; fi
-grep -i ffi diag
-manifest ".Net, .Random" true
+grep -i allow_ffi diag
+sed '/Dep {/s/\.Clock, //' granted >package.blood
 if blood check >diag 2>&1; then exit 1; fi
-grep -i clock diag
+grep -i 'capability Clock' diag
+echo "Git consumer passed at $revision"
