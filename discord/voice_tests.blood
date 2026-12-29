@@ -1,0 +1,41 @@
+namespace discord
+
+test "UDP discovery must echo the SSRC and supply a valid IPv4 endpoint" {
+    let bytes = Vec.zeroed_u8(74)
+    bytes[1] = 2
+    bytes[3] = 70
+    bytes[7] = 99
+    bytes.copy_from_slice(8, "127.0.0.1", 0, 9)
+    bytes[73] = 80
+    assert discovered(bytes, 99).is_some()
+    assert discovered(bytes, 98).is_none()
+    bytes[8] = 'x'
+    assert discovered(bytes, 99).is_none()
+    assert discovered([], 0).is_none()
+}
+
+test "reject malformed modes, keys, downgrades and endpoint injection" {
+    for bad in ["a:443/path", "x?y", "a@b", "", "wss://test"] {
+        assert (try voice_url(bad)) is .Err(.Protocol)
+    }
+    let data = std.json.Value.parse(r#"{"mode":"aead_xchacha20_poly1305_rtpsize","dave_protocol_version":1,"secret_key":[1]}"#)?
+    assert (try description(data)) is .Err(.Encryption)
+    assert !offered(std.json.Value.parse(r#"{"modes":["plain"]}"#)?)
+}
+
+test "removal invalidates resume and stale server events" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+        let c = Client.open("test")?
+        defer Client.close(move c)
+        c.gateway.online = true
+        let target = destination(1, 2)
+        c.call = Call { target, request: 3, session: "s" }
+        failed(mut c, .Removed)
+        c.resume(target, 4)
+        route_event(mut c, Dispatch { kind: "VOICE_SERVER_UPDATE", data: .Null }, 0)?
+        assert c.call.request == 0 && c.pending.is_none()
+        assert c.next_event() is .Some(.Failed { request: 3, reason: .Removed })
+        assert c.next_event() is .Some(.Failed { request: 4, reason: .Removed })
+        assert c.send([0xf8, 0xff, 0xfe]) == .NotReady
+    }
+}

@@ -1,0 +1,232 @@
+namespace discord
+
+priv const MODE: str = "aead_xchacha20_poly1305_rtpsize"
+
+@derive(Copy, Eq)
+priv enum Phase { Waiting, Identifying, Discovering, Selecting, Active, Resuming, Interrupted, Ended }
+
+priv struct Link {
+    wire: Wire = Wire {}
+    clock: Pulse = Pulse {}
+    phase: Phase = .Waiting
+    deadline: u64 = 0
+    next_probe: u64 = 0
+    attempts: u64 = 0
+    seq: i64 = -1
+    dave: Dave = Dave {}
+    media: Media = Media {}
+    reported: Option<bool> = .None
+}
+
+priv struct Call {
+    target: Destination
+    request: u64
+    session: str = ""
+    endpoint: str = ""
+    token: str = ""
+    link: Link = Link {}
+}
+
+priv fn voice_url(host: str) -> str fails { Failure } {
+    // Only a hostname from the authenticated VOICE_SERVER_UPDATE. The
+    // short-lived voice token never goes to a REST or Gateway endpoint.
+    let name = std.text.strip_suffix(host, ":443") ?? host.clone()
+    if name.is_empty() || name.len() > 253 { fail .Protocol }
+    for part in std.text.split(name, ".") {
+        if part.is_empty() || part.len() > 63 { fail .Protocol }
+        for b in std.bytes.of_str(part) {
+            if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-') {
+                fail .Protocol
+            }
+        }
+    }
+    "wss://$name/?v=8"
+}
+
+priv fn identify_voice(call: Call, bot: u64) needs { Native } fails { Failure } {
+    let session = std.json.encode(call.session)
+    defer std.text.zeroize(mut session)
+    let token = std.json.encode(call.token)
+    defer std.text.zeroize(mut token)
+    let guild = call.target.guild.value
+    let resume = call.link.phase == .Resuming
+    let op: u64 = if resume { 7 } else { 0 }
+    let extra = if resume { "\"seq_ack\":${call.link.seq}" } else { "\"user_id\":\"$bot\",\"max_dave_protocol_version\":1" }
+    let json = "{\"op\":$op,\"d\":{\"server_id\":\"$guild\",\"session_id\":$session,\"token\":$token,$extra}}"
+    defer std.text.zeroize(mut json)
+    write_frame(call.link.wire, json)?
+}
+
+priv fn probe_udp(mut link: Link, fd: std.os.Fd, now: u64) needs { std.sys.Net } fails { Failure } {
+    if link.attempts >= 3 { fail .Transport }
+    link.attempts += 1
+    link.next_probe = now + 1000
+    let packet = Vec.new<u8>()
+    packet.push_u16_be(1)
+    packet.push_u16_be(70)
+    packet.push_u32_be(link.media.ssrc)
+    packet.push_bytes(Vec.zeroed_u8(66))
+    if (std.sys.Net.send_vectored2(fd, packet, []) ?? 0) != 74 { fail .Transport }
+}
+
+priv fn offered(data: std.json.Value) -> bool {
+    if field(data, "modes") is .List(modes) {
+        for mode in modes.view_of() {
+            if mode.as_str() == .Some(MODE) { return true }
+        }
+    }
+    false
+}
+
+priv fn start_udp(mut link: Link, mut socket: Option<std.os.Fd>, data: std.json.Value, now: u64)
+    needs { std.sys.Net, std.sys.Random } fails { Failure } {
+    if link.phase != .Identifying || socket.is_some() { fail .Protocol }
+    let ssrc = number(data, "ssrc")
+    let port = number(data, "port")
+    if port == 0 || port > 65535 || ssrc > 0xffffffff { fail .Protocol }
+    if !offered(data) { fail .Encryption }
+    let .Ok(ip) = try std.sys.Ipv4Addr.parse(text(data, "ip")) else { fail .Protocol }
+    link.media.ssrc = ssrc.to_u32()
+    link.media.sequence = (std.rand.below(65536) ?? 0).to_u16()
+    link.media.timestamp = (std.rand.below(4294967296) ?? 0).to_u32()
+    let addr = std.sys.SocketAddr.V4 { ip, port: port.to_u16() }
+    let .Ok(fd) = try std.sys.dial_udp(addr) else { fail .Transport }
+    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_) {
+        std.sys.Net.close_quiet(move fd)
+        fail .Transport
+    }
+    let old = std.mem.replace(mut socket, .Some(move fd))
+    match move old { .Some(stale) => std.sys.Net.close_quiet(move stale), .None => {} }
+    link.phase = .Discovering
+    if socket is .Some(udp) { probe_udp(mut link, udp, now)? }
+}
+
+priv fn discovered(data: [u8], ssrc: u32) -> Option<str> {
+    if data.len() != 74 { return .None }
+    let r = std.bytes.Reader.new(data)
+    if r.u16_be()? != 2 || r.u16_be()? != 70 || r.u32_be()? != ssrc { return .None }
+    let field_bytes = r.take(64)?
+    let n = std.bytes.find_byte(field_bytes, 0, 64, 0)
+    let port = r.u16_be()?
+    if port == 0 || n == 64 { return .None }
+    let .Ok(ip) = try std.sys.Ipv4Addr.parse_bytes(field_bytes[0..n]) else { return .None }
+    .Some("{\"op\":1,\"d\":{\"protocol\":\"udp\",\"data\":{\"address\":\"${ip.text()}\",\"port\":$port,\"mode\":\"$MODE\"}}}")
+}
+
+priv fn select_udp(mut link: Link, fd: std.os.Fd, now: u64) needs { Native, std.sys.Net } fails { Failure } {
+    let buf = std.bytes.Bytes.new()
+    let n = try { std.sys.Net.recv_upto(fd, mut buf, 75)? } catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => 0
+        _ => { fail .Transport }
+    }
+    if n == 0 {
+        if now >= link.next_probe { probe_udp(mut link, fd, now)? }
+        return
+    }
+    let .Some(json) = discovered(buf.view_of(), link.media.ssrc) else { fail .Protocol }
+    write_frame(link.wire, json)?
+    link.phase = .Selecting
+}
+
+priv fn description(data: std.json.Value) -> Vec<u8> fails { Failure } {
+    if text(data, "mode") != MODE || number(data, "dave_protocol_version") != 1 { fail .Encryption }
+    let .List(key) = field(data, "secret_key") else { fail .Encryption }
+    if key.len() != 32 { fail .Encryption }
+    let out = Vec.new<u8>()
+    for octet in key.view_of() {
+        let b = octet.as_u64() ?? 256
+        if b > 255 { fail .Encryption }
+        out.push(b.to_u8())
+    }
+    out
+}
+
+priv fn speaking(link: Link) needs { Native } fails { Failure } {
+    write_frame(link.wire, "{\"op\":5,\"d\":{\"speaking\":1,\"delay\":0,\"ssrc\":${link.media.ssrc}}}")?
+}
+
+priv fn reset_epoch(mut link: Link, channel: u64, bot: u64) needs { Native } fails { Failure } {
+    link.media.queue.clear()
+    begin_epoch(mut link.dave, link.wire, channel, bot, link.media.ssrc)?
+}
+
+priv fn voice_json(mut call: Call, mut socket: Option<std.os.Fd>, v: std.json.Value, bot: u64, now: u64)
+    needs { Io } fails { Failure } {
+    let op = number(v, "op")
+    let data = field(v, "d")
+    if field(v, "seq").as_u64() is .Some(s) {
+        if s > 65535 { fail .Protocol }
+        call.link.seq = s.to_i64()
+    }
+    let channel = call.target.channel.value
+    if op == 8 {
+        if call.link.clock.interval != 0 { fail .Protocol }
+        call.link.clock = pulse(data, now, false)?
+        identify_voice(call, bot)?
+    } else if op == 6 {
+        if call.link.clock.outstanding == .Some(number(data, "t")) { call.link.clock.outstanding = .None }
+    } else if op == 2 {
+        start_udp(mut call.link, mut socket, data, now)?
+    } else if op == 4 {
+        if call.link.phase != .Selecting { fail .Encryption }
+        call.link.media.key = description(data)?
+        call.link.phase = .Active
+        speaking(call.link)?
+        reset_epoch(mut call.link, channel, bot)?
+    } else if op == 9 {
+        if call.link.phase != .Resuming { fail .Protocol }
+        call.link.phase = .Active
+        speaking(call.link)?
+    } else if op == 11 {
+        if field(data, "user_ids") is .List(ids) {
+            for id in ids.view_of() {
+                recognize(mut call.link.dave, std.num.parse_u64(id.as_str() ?? "") ?? 0, true)?
+            }
+        }
+    } else if op == 13 {
+        recognize(mut call.link.dave, snow(data, "user_id"), false)?
+    } else if op == 24 {
+        if number(data, "protocol_version") != 1 || number(data, "epoch") != 1 { fail .Encryption }
+        reset_epoch(mut call.link, channel, bot)?
+    } else if op == 21 || op == 22 {
+        let id = field(data, "transition_id").as_u64() ?? 65536
+        if id > 65535 { fail .Encryption }
+        if op == 21 {
+            if number(data, "protocol_version") != 1 || id != 0 || call.link.dave.active { fail .Encryption }
+        } else {
+            activate(mut call.link.dave, id.to_u16())?
+        }
+    }
+}
+
+priv fn voice_step(mut call: Call, mut socket: Option<std.os.Fd>, bot: u64, now: u64)
+    needs { Io } fails { Failure } {
+    if call.link.phase is .Waiting | .Interrupted | .Ended { return }
+    if call.link.phase != .Active && now >= call.link.deadline { fail .Transport }
+    for _ in 0..32 {
+        let .Some(frame) = receive(mut call.link.wire, false)? else { break }
+        match frame {
+            .Closed(code) => {
+                if code == 4014 || code == 4022 { fail .Removed }
+                if code == 4016 || code == 4017 { fail .Encryption }
+                if code == 4021 { fail .RateLimited }
+                if code >= 4003 && code != 4015 { fail .Protocol }
+                fail .Transport
+            }
+            .Json(json) => voice_json(mut call, mut socket, json, bot, now)?
+            .Binary(bytes) => {
+                if bytes.len() < 3 { fail .Protocol }
+                let r = std.bytes.Reader.new(bytes)
+                call.link.seq = (r.u16_be() ?? 0).to_i64()
+                if !mls(mut call.link.dave, call.link.wire, bytes[2], bytes[3..])? {
+                    reset_epoch(mut call.link, call.target.channel.value, bot)?
+                }
+            }
+        }
+    }
+    if call.link.phase == .Discovering && socket is .Some(fd) { select_udp(mut call.link, fd, now)? }
+    if heartbeat(call.link.clock, now)? {
+        write_frame(call.link.wire, "{\"op\":3,\"d\":{\"t\":$now,\"seq_ack\":${call.link.seq}}}")?
+        record_beat(mut call.link.clock, now)
+    }
+}

@@ -1,0 +1,185 @@
+namespace discord
+
+@derive(Copy)
+priv struct Request { target: Destination, id: u64 }
+
+@derive(Copy)
+priv struct Leave { guild: u64, due: u64, attempts: u64 = 0 }
+
+priv fn vacant() -> Call {
+    Call { target: Destination { guild: GuildId { value: 0 }, channel: ChannelId { value: 0 } }, request: 0 }
+}
+
+priv fn release_link(mut c: Client) needs { Native, std.sys.Net } {
+    if c.udp.take() is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+    release(mut c.call.link.wire)
+    destroy_group(mut c.call.link.dave)
+    c.call.link.media.key.truncate_zeroize(0)
+    c.call.link = Link {}
+}
+
+priv fn clear_call(mut c: Client) needs { Native, std.sys.Net } {
+    release_link(mut c)
+    std.text.zeroize(mut c.call.session)
+    std.text.zeroize(mut c.call.token)
+    c.call = vacant()
+}
+
+priv fn suspend(mut c: Client) {
+    c.call.link.media.queue.clear()
+    c.call.link.reported = .None
+}
+
+priv fn failed(mut c: Client, reason: Failure) needs { Native, std.sys.Net } {
+    let id = c.call.request
+    if id == 0 { return }
+    suspend(mut c)
+    if reason == .Removed { clear_call(mut c) }
+    else if (reason == .Transport || reason == .Network) && c.udp.is_some() && c.call.link.media.key.len() == 32 {
+        release(mut c.call.link.wire)
+        c.call.link.phase = .Interrupted
+    } else {
+        release_link(mut c)
+        c.call.link.phase = .Ended
+    }
+    let error = if reason == .Network { Failure.Transport } else { reason }
+    post(mut c.events, .Failed { request: id, reason: error })
+}
+
+priv fn open_link(mut c: Client, now: u64, resume: bool) needs { Native } fails { Failure } {
+    if c.call.session.is_empty() || c.call.endpoint.is_empty() || c.call.token.is_empty() { return }
+    let url = voice_url(c.call.endpoint)?
+    dial(mut c.call.link.wire, url)?
+    c.call.link.phase = if resume { .Resuming } else { .Identifying }
+    c.call.link.clock = Pulse {}
+    c.call.link.deadline = now + 12000
+}
+
+priv fn route_event(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys.Net } fails { Failure } {
+    let guild = snow(msg.data, "guild_id")
+    let state = msg.kind == "VOICE_STATE_UPDATE" && snow(msg.data, "user_id") == c.directory.bot
+    if c.leaving is .Some(old) && guild == old.guild && state && field(msg.data, "channel_id").is_null() {
+        c.leaving = .None
+    }
+    if c.call.request == 0 || c.call.link.phase == .Ended { return }
+    if directory_check(c.directory, c.call.target, false) is .Some(reason) { fail reason }
+    if guild != c.call.target.guild.value { return }
+    if state {
+        let id = snow(msg.data, "channel_id")
+        if id == 0 { fail .Removed }
+        if id != c.call.target.channel.value { fail .Moved }
+        if flag(msg.data, "mute") || flag(msg.data, "suppress") || flag(msg.data, "self_mute") { fail .Muted }
+        let session = text(msg.data, "session_id")
+        if session.is_empty() { fail .Protocol }
+        if !c.call.session.is_empty() && c.call.session != session {
+            // Never reuse cached server details for a different session.
+            release_link(mut c)
+            c.call.link.deadline = now + 15000
+            c.call.endpoint = ""
+            std.text.zeroize(mut c.call.token)
+            post(mut c.events, .Voice { request: c.call.request, transport: false, encrypted: false })
+        }
+        c.call.session = session
+    } else if msg.kind == "VOICE_SERVER_UPDATE" {
+        let token = text(msg.data, "token")
+        let host = text(msg.data, "endpoint")
+        if token == c.call.token && host == c.call.endpoint { return }
+        if c.call.link.phase != .Waiting {
+            release_link(mut c)
+            c.call.link.deadline = now + 15000
+            post(mut c.events, .Voice { request: c.call.request, transport: false, encrypted: false })
+        }
+        std.text.zeroize(mut c.call.token)
+        c.call.token = token
+        c.call.endpoint = host
+    } else { return }
+    if c.call.link.phase == .Waiting { open_link(mut c, now, false)? }
+}
+
+priv fn state_update(mut g: Gateway, guild: u64, channel: u64, now: u64) needs { Native } fails { Failure } {
+    let room = if channel == 0 { "null" } else { "\"$channel\"" }
+    send_gateway(mut g, "{\"op\":4,\"d\":{\"guild_id\":\"$guild\",\"channel_id\":$room,\"self_mute\":false,\"self_deaf\":true}}", now)?
+}
+
+priv fn route_step(mut c: Client, now: u64) needs { Native } fails { Failure } {
+    if c.leaving is .Some(old) {
+        if now < old.due { return }
+        if old.attempts >= 3 { fail .LeaveTimeout }
+        state_update(mut c.gateway, old.guild, 0, now)?
+        c.leaving = .Some(Leave { guild: old.guild, attempts: old.attempts + 1, due: now + 3000 })
+        return
+    }
+    let .Some(next) = c.pending.take() else { return }
+    if directory_check(c.directory, next.target, true) is .Some(reason) {
+        post(mut c.events, .Failed { request: next.id, reason })
+        return
+    }
+    c.call = Call { request: next.id, target: next.target }
+    state_update(mut c.gateway, next.target.guild.value, next.target.channel.value, now)?
+    c.call.link.deadline = now + 15000
+}
+
+priv fn drive_voice(mut c: Client, now: u64) needs { Io } fails { Failure } {
+    if c.call.request == 0 || c.call.link.phase is .Ended | .Interrupted { return }
+    if c.call.link.phase == .Waiting && now >= c.call.link.deadline { fail .Transport }
+    voice_step(mut c.call, mut c.udp, c.directory.bot, now)?
+    if c.call.link.phase != .Active { return }
+    let encrypted = secure(c.call.link.dave)
+    if c.call.link.reported != .Some(encrypted) {
+        c.call.link.reported = .Some(encrypted)
+        post(mut c.events, .Voice { request: c.call.request, transport: true, encrypted })
+    }
+    if !encrypted {
+        c.call.link.media.queue.clear()
+        return
+    }
+    let .Some(fd) = c.udp else { fail .Transport }
+    transmit(mut c.call.link.media, c.call.link.dave, fd, mut c.nonce, now, c.call.request, mut c.events)?
+}
+
+/// Stop the local stream immediately. A switch waits for the null state echo.
+pub fn Client.leave(mut c: Client) needs { Native, std.sys.Net, std.sys.Clock } {
+    c.pending = .None
+    if c.call.request != 0 {
+        c.leaving = .Some(Leave { guild: c.call.target.guild.value, due: now_ms() + 100 })
+        clear_call(mut c)
+    }
+}
+
+/// Use a distinct nonzero request number for each selection or resume.
+pub fn Client.join(mut c: Client, target: Destination, request: u64) needs { Native, std.sys.Net, std.sys.Clock } {
+    if !c.gateway.online || c.stopped || request == 0 {
+        post(mut c.events, .Failed { request, reason: .Protocol })
+        return
+    }
+    c.leave()
+    c.pending = .Some(Request { target, id: request })
+}
+
+/// Only resume an existing voice session. This cannot issue a Gateway join.
+pub fn Client.resume(mut c: Client, target: Destination, request: u64) needs { Native, std.sys.Net, std.sys.Clock } {
+    if c.stopped || !c.gateway.online || c.call.request == 0 || c.call.session.is_empty() {
+        post(mut c.events, .Failed { request, reason: .Removed })
+        return
+    }
+    if target != c.call.target || request == 0 {
+        post(mut c.events, .Failed { request, reason: .Moved })
+        return
+    }
+    c.call.request = request
+    if c.call.link.phase != .Interrupted && c.call.link.phase != .Active {
+        failed(mut c, .Transport)
+        return
+    }
+    suspend(mut c)
+    if (try open_link(mut c, now_ms(), true)) is .Err(reason) { failed(mut c, reason) }
+}
+
+pub fn Client.buffered_ms(c: Client) -> u64 { c.call.link.media.queue.len() * 20 }
+
+/// Queue one Opus packet. Written events confirm local UDP writes only.
+pub fn Client.send(mut c: Client, packet: [u8]) -> Enqueue needs { Native } {
+    if c.stopped || c.events.overflow || !c.gateway.online || c.call.link.phase != .Active ||
+        c.call.link.reported != .Some(true) || !secure(c.call.link.dave) { return .NotReady }
+    enqueue(mut c.call.link.media, packet)
+}
