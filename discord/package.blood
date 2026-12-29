@@ -1,9 +1,9 @@
 Package {
     name: "discord"
     version: "0.1.0"
-    caps: [.Clock]
+    caps: [.Clock, .Net, .Random]
     ffi: Ffi {
-        symbols: ["opus_packet_get_nb_samples"]
-        linux: Link { libs: ["opus"] }
+        symbols: ["bd_*"]
+        linux: Link { libs: ["discord_io"] }
     }
 }

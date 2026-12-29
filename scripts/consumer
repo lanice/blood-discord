@@ -16,13 +16,13 @@ Package {
     name: "external"
     toolchain: "0.0.26"
     entry: "example.main"
-    caps: [.Stdio, .Clock]
+    caps: [.Stdio, .Clock, .Net, .Random]
     deps: [Dep { name: "discord", caps: [$1], allow_ffi: $2,
         source: .Git { url: "file://$work/snapshot.git", rev: "$revision", path: "discord" } }]
 }
 BLOOD
 }
-manifest .Clock true
+manifest ".Clock, .Net, .Random" true
 blood pkg lock
 grep -F "$revision" package.lock
 cp package.lock pinned
@@ -31,9 +31,9 @@ blood check
 blood build example.main --release -o offline
 ./offline
 cmp pinned package.lock
-manifest .Clock false
+manifest ".Clock, .Net, .Random" false
 if blood check >diag 2>&1; then exit 1; fi
 grep -i ffi diag
-manifest "" true
+manifest ".Net, .Random" true
 if blood check >diag 2>&1; then exit 1; fi
 grep -i clock diag

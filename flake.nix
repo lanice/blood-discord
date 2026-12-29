@@ -27,9 +27,38 @@
       };
       dave = pkgs.callPackage ./nix/dave.nix { };
       curl = pkgs.curlMinimal.override { websocketSupport = true; };
+      native = pkgs.callPackage ./nix/native.nix { inherit dave curl; };
     in
     {
-      packages.x86_64-linux = { inherit blood dave curl; };
+      packages.x86_64-linux = {
+        inherit
+          blood
+          dave
+          curl
+          native
+          ;
+      };
+      checks.x86_64-linux.probe =
+        pkgs.runCommand "discord-probe"
+          {
+            nativeBuildInputs = [
+              blood
+              pkgs.llvmPackages_21.clang
+              pkgs.openssl
+              (pkgs.python3.withPackages (p: [ p.websockets ]))
+            ];
+            buildInputs = [ native ];
+          }
+          ''
+            export HOME=$TMPDIR BLOOD_OFFLINE=1 BLOOD_CC=${pkgs.llvmPackages_21.clang}/bin/clang
+            export NIX_LDFLAGS="-rpath ${native}/lib $NIX_LDFLAGS"
+            cp -r --no-preserve=mode ${./discord} discord
+            cp ${./tests/probe.blood} discord/probe_tests.blood
+            cd discord
+            source ${./tests/certs.sh}
+            python3 ${./tests/probe.py}
+            touch $out
+          '';
       devShells.x86_64-linux.default = pkgs.mkShell {
         packages = [
           blood
@@ -37,9 +66,15 @@
           pkgs.gitMinimal
           pkgs.nixfmt
         ];
-        buildInputs = [ pkgs.libopus ];
+        buildInputs = [
+          pkgs.libopus
+          native
+        ];
         shellHook = ''export NIX_LDFLAGS="-rpath ${
-          pkgs.lib.makeLibraryPath [ pkgs.libopus ]
+          pkgs.lib.makeLibraryPath [
+            pkgs.libopus
+            native
+          ]
         } $NIX_LDFLAGS"'';
         BLOOD_TOOLCHAIN = "local";
         BLOOD_CC = "${pkgs.llvmPackages_21.clang}/bin/clang";

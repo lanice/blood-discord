@@ -1,0 +1,53 @@
+namespace discord
+
+priv fn probe(url: str, ws: bool, expected: i32) needs { Native, std.sys.Clock } fails { std.NotFound } {
+    let h = Sys.start(url, [], ws).get()?
+    defer Sys.drop(h)
+    let start = now_ms()
+    let buf = Vec.zeroed_u8(65536)
+    let n: u32 = 0
+    let result = loop {
+        let rc = Sys.progress(h, mut buf, mut n)
+        if rc != 0 || now_ms() > start + 3000 { break rc }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    assert result == expected
+    if result == 200 { assert n == 2 && buf[0] == 'o' && buf[1] == 'k' }
+    if result == 101 {
+        assert Sys.write(h, "verified", false)
+        let flags: u32 = 0
+        let rc = loop {
+            let got = Sys.read(h, mut buf, mut flags)
+            if got != 0 || now_ms() > start + 3000 { break got }
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        assert rc == 9 && flags == 1 && buf[0] == 'v'
+    }
+}
+
+test "verified HTTPS and WSS reject an unrelated SAN and an unknown issuer" {
+    provide { Native, std.sys.Clock.Live } {
+        for port in 30450..30453 {
+            probe("https://127.0.0.1:$port/probe", false, if port == 30450 { 200 } else { -2 })?
+            probe("wss://127.0.0.1:$port/", true, if port == 30450 { 101 } else { -2 })?
+        }
+    }
+}
+
+test "monotonic timers and connected nonblocking UDP" {
+    provide { std.sys.Net.Live, std.sys.Clock.Live } {
+        let start = now_ms()
+        let fd = std.sys.dial_udp(.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 30450 })?
+        defer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.set_nonblocking(fd, true)?
+        std.sys.Net.send(fd, "echo")?
+        let b = std.bytes.Bytes.new()
+        while std.sys.Net.readable(fd)? == 0 && now_ms() < start + 2000 {
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        assert std.sys.Net.recv_upto(fd, mut b, 16)? == 4
+        assert b.to_str()? == "echo"
+        std.sys.Clock.sleep(std.time.millis(20))
+        assert now_ms() >= start + 19
+    }
+}

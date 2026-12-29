@@ -1,0 +1,27 @@
+namespace discord
+
+@repr(transparent) priv struct Transfer { priv raw: u64 }
+@repr(transparent) priv struct Group { priv raw: u64 }
+
+/// Provide at the executable boundary. Only Client owns native resources.
+priv shareable extern service Sys {
+    fn samples(data: [u8]) -> i32 = "bd_samples"
+    fn start(url: [u8], header: [u8], ws: bool) -> Option<Transfer> = "bd_start"
+    fn progress(h: Transfer, mut out: [u8], mut size: u32) -> i32 = "bd_progress"
+    fn read(h: Transfer, mut out: [u8], mut flags: u32) -> i32 = "bd_read"
+    fn write(h: Transfer, data: [u8], binary: bool) -> bool = "bd_write"
+    fn inflate(h: Transfer, data: [u8], mut out: [u8]) -> i32 = "bd_inflate"
+    fn drop(h: Transfer) = "bd_drop"
+
+    fn group(channel: u64, user: u64, ssrc: u32) -> Option<Group> = "bd_group"
+    fn destroy(g: Group) = "bd_destroy"
+    fn member(g: Group, user: u64, add: bool) -> bool = "bd_member"
+    fn external(g: Group, data: [u8]) -> bool = "bd_external"
+    fn package_bytes(g: Group, proposals: [u8], mut out: [u8]) -> i32 = "bd_package"
+    fn apply(g: Group, data: [u8], welcome: bool) -> bool = "bd_apply"
+    fn ready(g: Group) -> bool = "bd_ready"
+    fn activate(g: Group) -> bool = "bd_activate"
+    fn encrypt(g: Group, ssrc: u32, data: [u8], mut out: [u8]) -> i32 = "bd_encrypt"
+    fn seal(key: [u8], nonce: [u8], aad: [u8], data: [u8], mut out: [u8]) -> i32 = "bd_seal"
+}
+pub bundle Native = { Sys }

@@ -1,13 +1,9 @@
 namespace discord
 
-pub shareable extern service Native {
-    fn samples(@ptr data: [u8], size: i32, rate: i32) -> i32 = "opus_packet_get_nb_samples"
-}
-
 /// Accept one 20 ms packet at the Discord RTP clock rate.
 pub fn valid_duration(packet: [u8]) -> bool needs { Native } {
     !packet.is_empty() && packet.len() <= 1275 &&
-        Native.samples(packet, packet.len().to_i32(), 48000) == 960
+        Sys.samples(packet) == 960
 }
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }

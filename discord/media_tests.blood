@@ -8,3 +8,16 @@ test "Opus duration and packet bounds" {
         assert !valid_duration(Vec.zeroed_u8(1276))
     }
 }
+
+test "libdave produces a key package but no media before a group exists" {
+    provide { Native } {
+        let g = Sys.group(11, 200, 99).get()?
+        defer Sys.destroy(g)
+        let out = Vec.zeroed_u8(16384)
+        assert Sys.package_bytes(g, [], mut out) > 0
+        assert !Sys.ready(g)
+        assert !Sys.activate(g)
+        assert Sys.encrypt(g, 99, [0xf8, 0xff, 0xfe], mut out) < 0
+        assert Sys.seal([], [], [], [1], mut out) < 0
+    }
+}
