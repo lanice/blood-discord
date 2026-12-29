@@ -75,9 +75,12 @@ extern "C" size_t invite(uint8_t *out) {
     return output(out, batch);
 }
 
+static Bytes pending;
+extern "C" void execute() { commit(pending); }
+
 extern "C" size_t install(uint8_t *out, const uint8_t *data, size_t n) {
     auto parts = service.SplitCommitWelcome(Bytes(data, data+n));
-    commit(parts.first);
+    pending = parts.first;
     return output(out, parts.first);
 }
 

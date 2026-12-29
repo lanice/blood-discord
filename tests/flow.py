@@ -49,9 +49,8 @@ class Service(asyncio.DatagramProtocol):
             assert header == 0x8078 and source == 98
             self.received.append((time.monotonic(), seq, stamp, data[-4:]))
             if len(self.received) == 100:
-                self.phase = 0
                 asyncio.create_task(self.rotate())
-            if len(self.received) == 200:
+            if len(self.received) == 205:
                 asyncio.create_task(self.state(None))
         except Exception:
             self.failed = True
@@ -126,6 +125,12 @@ class Service(asyncio.DatagramProtocol):
                     await self.dispatch("GUILD_UPDATE", id="10", name="rotated")
             elif op == 23:
                 assert data["transition_id"] == 7
+                await self.dispatch("GUILD_UPDATE", id="10", name="transition")
+                async with asyncio.timeout(1):
+                    while len(self.received) < 105:
+                        await asyncio.sleep(.002)
+                self.phase = 0
+                lib.execute()
                 await ws.send(json.dumps(dict(op=22,seq=5,d=data)))
             elif op == 3:
                 if data["seq_ack"] == 5 and not self.resumed:
@@ -173,10 +178,10 @@ async def main():
     udp.close()
     lib.finish()
     packets = peer.received
-    assert len(packets) == len(set(p[3] for p in packets)) == 200
+    assert len(packets) == len(set(p[3] for p in packets)) == 205
     for i, (_, seq, stamp, _) in enumerate(packets):
         assert seq == (packets[0][1]+i)%65536 and stamp == (packets[0][2]+i*960)%2**32
-    for batch in packets[:100], packets[100:]:
+    for batch in packets[:100], packets[105:]:
         assert 1.90 < batch[-1][0]-batch[0][0] < 2.2
 
 asyncio.run(main())

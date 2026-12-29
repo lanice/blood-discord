@@ -5,6 +5,7 @@ priv struct Dave {
     peers: Set<u64> = Set.new()
     external: Vec<u8> = []
     pending: Option<u16> = .None
+    transition_until: u64 = 0
     active: bool = false
     resets: u64 = 0
 }
@@ -17,7 +18,9 @@ priv fn destroy_group(mut d: Dave) needs { Native } {
 
 priv fn secure(d: Dave) -> bool needs { Native } {
     let .Some(g) = d.group else { return false }
-    d.active && d.pending.is_none() && Sys.ready(g)
+    // Opcode 29 updates MLS. The existing sender ratchet remains current
+    // until opcode 22, when activate replaces it before any further write.
+    d.active && Sys.ready(g)
 }
 
 priv fn recognize(mut d: Dave, id: u64, add: bool) needs { Native } fails { Failure } {
@@ -64,7 +67,7 @@ priv fn transition(wire: Wire, op: u64, id: u16) needs { Native } fails { Failur
 }
 
 // A false result requests a fresh epoch after reporting an invalid commit.
-priv fn mls(mut d: Dave, wire: Wire, op: u8, bytes: [u8]) -> bool needs { Native } fails { Failure } {
+priv fn mls(mut d: Dave, wire: Wire, op: u8, bytes: [u8], now: u64) -> bool needs { Native } fails { Failure } {
     if bytes.is_empty() { fail .Encryption }
     let .Some(g) = d.group else { fail .Encryption }
     if op == 25 {
@@ -77,6 +80,7 @@ priv fn mls(mut d: Dave, wire: Wire, op: u8, bytes: [u8]) -> bool needs { Native
         let r = std.bytes.Reader.new(bytes)
         let id = r.u16_be() ?? 0
         d.pending = .Some(id)
+        d.transition_until = now + 5000
         if !Sys.apply(g, bytes[2..], op == 30) {
             if d.resets >= 2 { fail .Encryption }
             d.resets += 1

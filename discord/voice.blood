@@ -218,12 +218,13 @@ priv fn voice_step(mut call: Call, mut socket: Option<std.os.Fd>, bot: u64, now:
                 if bytes.len() < 3 { fail .Protocol }
                 let r = std.bytes.Reader.new(bytes)
                 call.link.seq = (r.u16_be() ?? 0).to_i64()
-                if !mls(mut call.link.dave, call.link.wire, bytes[2], bytes[3..])? {
+                if !mls(mut call.link.dave, call.link.wire, bytes[2], bytes[3..], now)? {
                     reset_epoch(mut call.link, call.target.channel.value, bot)?
                 }
             }
         }
     }
+    if call.link.dave.pending.is_some() && now >= call.link.dave.transition_until { fail .Encryption }
     if call.link.phase == .Discovering && socket is .Some(fd) { select_udp(mut call.link, fd, now)? }
     if heartbeat(call.link.clock, now)? {
         write_frame(call.link.wire, "{\"op\":3,\"d\":{\"t\":$now,\"seq_ack\":${call.link.seq}}}")?
