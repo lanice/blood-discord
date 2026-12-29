@@ -58,7 +58,8 @@ class Service(asyncio.DatagramProtocol):
         self.seq = 0
         self.received = []
         self.speaking = False
-        self.resumed = False
+        self.resumes = 0
+        self.dropped_at = None
         self.joins = 0
         self.failed = False
         self.phase = 0
@@ -145,12 +146,24 @@ class Service(asyncio.DatagramProtocol):
                     name="room",
                     roles=[{"id": "10", "permissions": "3146752"}],
                     members=[{"user": {"id": "42"}, "roles": []}],
-                    channels=[{"id": "90", "name": "talk", "type": 2}],
+                    channels=[
+                        {"id": "90", "name": "talk", "type": 2},
+                        {
+                            "id": "91",
+                            "name": "denied",
+                            "type": 2,
+                            "permission_overwrites": [
+                                {"id": "42", "type": 1, "deny": "2097152", "allow": "0"}
+                            ],
+                        },
+                        {"id": "92", "name": "full", "type": 2, "user_limit": 1},
+                    ],
+                    voice_states=[{"user_id": "99", "channel_id": "92"}],
                 )
             elif msg["op"] == 1:
                 await ws.send('{"op":11}')
-            elif example and msg["op"] == 4 and data["channel_id"] is None:
-                assert not self.left and len(self.received) == 105
+            elif msg["op"] == 4 and data["channel_id"] is None:
+                assert not self.left and len(self.received) == len(expected)
                 self.left = True
                 await self.state(None)
             else:
@@ -158,6 +171,11 @@ class Service(asyncio.DatagramProtocol):
                     msg["op"] == 4 and data["channel_id"] == "90" and data["self_deaf"]
                 )
                 self.joins += 1
+                if self.joins == 2:
+                    assert not example and len(self.received) == total
+                    await self.state("91")
+                    continue
+                assert self.joins == 1
                 await self.state("90")
                 await self.dispatch(
                     "VOICE_SERVER_UPDATE",
@@ -225,7 +243,7 @@ class Service(asyncio.DatagramProtocol):
                 )
             elif op == 5:
                 self.speaking = data["speaking"] == 1 and data["ssrc"] == 98
-                if self.resumed:
+                if self.resumes == 2:
                     self.phase = 2
                     await self.dispatch("GUILD_UPDATE", id="10", name="rotated")
             elif op == 23:
@@ -238,14 +256,22 @@ class Service(asyncio.DatagramProtocol):
                 lib.execute()
                 await ws.send(json.dumps({"op": 22, "seq": 5, "d": data}))
             elif op == 3:
-                if data["seq_ack"] == 5 and not self.resumed:
+                if data["seq_ack"] == 5 and self.resumes == 0:
                     self.speaking = False
                     await ws.close(4015)
+                elif self.resumes == 1:
+                    # A stale ACK is not an ACK for the current heartbeat.
+                    assert self.dropped_at is None
+                    self.speaking = False
+                    self.dropped_at = time.monotonic()
+                    await ws.send(json.dumps({"op": 6, "d": {"t": data["t"] - 1}}))
                 else:
                     await ws.send(json.dumps({"op": 6, "d": data}))
             elif op == 7:
                 assert data["seq_ack"] == 5
-                self.resumed = True
+                self.resumes += 1
+                if self.resumes == 2:
+                    assert time.monotonic() - self.dropped_at > 0.32
                 await ws.send('{"op":9,"d":null}')
             else:
                 raise AssertionError(op)
@@ -316,8 +342,9 @@ async def main():
         assert (
             rc == 0
             and not peer.failed
-            and peer.joins == 1
-            and (example or peer.resumed)
+            and peer.left
+            and peer.joins == (1 if example else 2)
+            and peer.resumes == (0 if example else 2)
         )
     udp.close()
     lib.finish()

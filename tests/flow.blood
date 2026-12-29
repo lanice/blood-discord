@@ -10,7 +10,10 @@ test "independent listener authenticates paced writes before and after membershi
         let written: u64 = 0
         let blocked = false
         let full = false
-        let resumed = false
+        let resumes: u64 = 0
+        let selected = false
+        let denied = false
+        let capacity = false
         let removed = false
         let ready = false
         let second = false
@@ -22,7 +25,18 @@ test "independent listener authenticates paced writes before and after membershi
             while c.next_event() is .Some(event) {
                 assert !std.text.contains("$event", "canary")
                 match event {
-                    .ChannelChanged(ch) if ch.target == room => c.join(room, 1)
+                    .ChannelChanged(ch) if ch.target == room && !selected => {
+                        selected = true
+                        c.join(destination(10, 91), 10)
+                    }
+                    .Failed { request: 10, reason: .Denied } => {
+                        denied = true
+                        c.join(destination(10, 92), 11)
+                    }
+                    .Failed { request: 11, reason: .Full } => {
+                        capacity = true
+                        c.join(room, 1)
+                    }
                     .Voice { encrypted, .. } => {
                         ready = encrypted
                         if !ready {
@@ -31,11 +45,11 @@ test "independent listener authenticates paced writes before and after membershi
                         }
                     }
                     .Written { .. } => written += 1
-                    .Failed { reason: .Transport, .. } if !resumed => {
+                    .Failed { reason: .Transport, .. } if resumes < 2 => {
                         assert c.send(packet) == .NotReady
                         ready = false
-                        resumed = true
-                        c.resume(room, 2)
+                        resumes += 1
+                        c.resume(room, resumes + 1)
                     }
                     .Failed { reason: .Removed, .. } => removed = true
                     .Failed { reason, .. } => { assert reason == .Removed }
@@ -64,9 +78,25 @@ test "independent listener authenticates paced writes before and after membershi
             std.sys.Clock.sleep(std.time.millis(2))
         }
         assert written == PACKETS && blocked_queue
-        assert accepted == written && full && blocked && second && resumed && removed
+        assert accepted == written && full && blocked && second && resumes == 2 && removed
+        assert denied && capacity
         assert c.buffered_ms() == 0 && c.send(packet) == .NotReady
-        c.resume(room, 3)
-        assert c.next_event() is .Some(.Failed { reason: .Removed, .. })
+        c.resume(room, 4)
+        assert c.next_event() is .Some(.Failed { request: 4, reason: .Removed })
+        // Only this explicit selection may cause a second Gateway join.
+        c.join(room, 5)
+        let moved = false
+        while now_ms() < end && (!moved || c.is_leaving()) {
+            c.step()
+            while c.next_event() is .Some(event) {
+                if event is .Failed { request: 5, reason: .Moved } {
+                    assert c.send(packet) == .NotReady
+                    moved = true
+                    c.leave()
+                } else { assert !(event is .Failed { .. }) }
+            }
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        assert moved && !c.is_leaving()
     }
 }

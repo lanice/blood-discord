@@ -45,6 +45,10 @@ grep libdiscord_io links
 grep libdave links
 grep libssl.so.3 links
 if grep -Ei 'not found|libdpp' links; then exit 1; fi
+if grep -aEq 'only-in-tests|reject-canary|voice-canary|media-canary|trusted\.pem|unrelated\.invalid' sender; then
+  echo "A private fixture entered the release binary" >&2
+  exit 1
+fi
 cmp pinned package.lock
 
 # Negative controls. A locked grant cannot silently exceed the manifest.

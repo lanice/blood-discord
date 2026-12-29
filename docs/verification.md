@@ -57,9 +57,11 @@ empty success markers. Review the logs for packet counts and timing.
   sender, a separate libdave session, a decoder replaced at each epoch,
   and a libsodium receiver. No sender binding is linked into the receiver.
   The fixture authenticates and byte-compares the Opus, checks sequence,
-  timestamps, SSRC, nonce uniqueness, pacing, bounded queuing and a voice
-  4015 resume. It also tries to provoke a write during a partial control
-  message and removes the bot. The regular run verifies 205 packets plus
+  timestamps, SSRC, nonce uniqueness, pacing and bounded queuing. It rejects
+  any join for the denied and full channels. It checks a 4015 resume, withholds
+  a voice ACK while sending a stale one, and requires a second checked resume.
+  It tries to provoke a write during a partial control message, removes the
+  bot and moves it following an explicit rejoin. The regular run verifies 205 packets plus
   105 from the example, including its five silence packets.
 * The optional five-minute soak verifies 15,000 packets with the same
   handshake and rekey. It measures the continuous sections separately
