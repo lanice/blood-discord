@@ -6,10 +6,10 @@ connection, negotiates DAVE v1, and encrypts and paces RTP. Your application
 supplies the encoded audio and bot token, drives the event loop and decides
 when to retry. A completed UDP write is not proof that a listener heard it.
 
-**v0.1.0 is not published or tagged yet.** The supported target is x86_64
-Linux with Blood 0.0.26. The Nix build and offline checks cover that target
-only. [Live acceptance](docs/verification.md#opt-in-live-acceptance) is
-still a [release gate](docs/release.md).
+**v0.1.0 targets x86_64 Linux with Blood 0.0.26.** The Nix build and
+isolated voice tests cover that target. The full [live acceptance
+checklist](docs/verification.md#opt-in-live-acceptance) has not been
+completed for this release.
 
 ## Try it offline
 
@@ -37,8 +37,7 @@ installed Blood, bot token or Discord connection is needed.
 
 ## Install from Git
 
-**After the public `v0.1.0` tag exists**, run these commands in your Blood
-0.0.26 application, not in this workspace:
+Run these commands in your Blood 0.0.26 application, not in this workspace:
 
 ```sh
 blood pkg add https://github.com/lanice/blood-discord.git --tag v0.1.0 \

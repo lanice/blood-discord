@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — Unreleased
+## 0.1.0 — 2026-12-29
 
 Initial `discord` package for Blood 0.0.26 on x86_64 Linux. Each bot client
 supports one shard and one active regular guild voice channel. Send only;
@@ -13,3 +13,7 @@ applications supply encoded Opus.
 * Build the native binding with Nix or an existing Linux toolchain. Try the
   offline example or opt-in diagnostic sender. Verification includes a Git
   consumer, isolated listener, sanitizer checks and a five-minute soak.
+
+The isolated soak authenticated 15,000 packets. A downstream user reported
+successful playback in SirenSynth, but the full live Discord acceptance
+checklist has not been completed for this version.

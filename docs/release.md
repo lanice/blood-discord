@@ -11,11 +11,12 @@ repository nor the tag is assumed to be published.
    [dependency notices](../THIRD_PARTY.md), [FFI boundary](protocol.md#binding-contract)
    and the versions in `discord/package.blood`, `discord/wire.blood` and
    `nix/native.nix`. Release source only; do not attach native binaries.
-2. **Live acceptance remains open.** With separate approval, complete the
-   [live checklist](verification.md#opt-in-live-acceptance). Record the tested
-   revision, listener observations, recovery and negative cases without
-   credentials or private IDs. A successful downstream session alone does
-   not establish coverage of the checklist.
+2. **Live acceptance remains open for v0.1.0.** The owner approved this
+   initial source release with the limitation documented in the changelog.
+   A successful downstream session does not establish coverage of the
+   [live checklist](verification.md#opt-in-live-acceptance). Any further
+   live testing requires separate approval. Record the revision and results
+   without credentials or private IDs.
 3. After approval, update the README status and date the
    [release notes](../CHANGELOG.md). Commit the final tree. Run
    [all offline checks](verification.md#offline-release-checks) in a clean
