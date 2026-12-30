@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+* Build and test with Blood 0.0.27. No API or behavior changes.
+
 ## 0.2.0
 
 * A server mute now suspends sending without ending the voice session, even
