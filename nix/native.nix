@@ -39,9 +39,12 @@ stdenv.mkDerivation {
     notices=$out/share/licenses/discord-io
     mkdir -p "$notices"
     cd "$notices"
+    cp ${../LICENSE} blood-discord.txt
     cp ${dave}/licenses/libdave libdave.txt
+    cp ${../licenses/WebRTC.txt} webrtc.txt
     tar xOf ${dave.mlspp.src} --wildcards --no-wildcards-match-slash '*/LICENSE' >mlspp.txt
     cp ${nlohmann_json.src}/LICENSE.MIT nlohmann-json.txt
+    grep '^- The class contains ' ${nlohmann_json.src}/README.md >nlohmann-json-components.txt
     cp ${libsodium.src}/LICENSE libsodium.txt
     tar xOf ${libopus.src} opus-${libopus.version}/COPYING >opus.txt
     tar xOf ${curl.src} curl-${curl.version}/COPYING >curl.txt
