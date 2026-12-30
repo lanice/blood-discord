@@ -1,10 +1,12 @@
-# Verifying the candidate
+# Verifying blood-discord
 
 ## Offline release checks
 
 Run these from a clean Git checkout on x86_64 Linux with Nix sandboxing on.
 The Nix downloads can use public sources. The peer processes run inside
-builders that require loopback as their only network interface.
+builders that require loopback as their only network interface. Record the
+revision, compiler version, test results and packet counts for each release
+commit. A local UDP write alone is not a listener check.
 
 ```sh
 git status --short
@@ -90,7 +92,8 @@ nix build .#soak --no-link --rebuild -L
 
 **Separate authorization is required.** The offline checks do not contact
 Discord. A local listener cannot establish production interoperability or
-what someone heard over a real connection.
+what someone heard over a real connection. Keep live results separate from
+offline evidence; record any skipped cases as outstanding.
 
 1. Obtain the owner's approval, a test bot, a private test guild and a
    consenting listener. Use bot credentials only. Give the bot View

@@ -1,15 +1,15 @@
 # Changelog
 
-## 0.1.0 candidate — unreleased
+## 0.1.0 — Unreleased
 
-* Added a linear, caller-driven bot client with typed IDs, directory
-  events, permission and occupancy checks, bounded Gateway recovery,
-  confirmed switches and explicit voice resume.
-* Added paced 20 ms Opus transmission with a six-packet bound, DAVE v1,
-  authenticated RTP and per-write confirmations.
-* Added a standalone verified TLS and media binding, pinned x86_64 Linux
-  development environment, offline example, opt-in finite sender, Git
-  consumer check, isolated listener and five-minute soak.
+Initial `discord` package for Blood 0.0.26 on x86_64 Linux. Each bot client
+supports one shard and one active regular guild voice channel. Send only;
+applications supply encoded Opus.
 
-The initial scope is one shard and one regular guild voice channel per
-client. Live acceptance, project licensing and publication remain open.
+* Discover channels, check permissions and capacity, switch channels and
+  handle interruptions with bounded Gateway recovery and explicit voice resume.
+* Send paced 20 ms Opus packets with DAVE v1 and authenticated RTP. The
+  queue holds at most six packets. Write events confirm local UDP writes.
+* Build the native binding with Nix or an existing Linux toolchain. Try the
+  offline example or opt-in diagnostic sender. Verification includes a Git
+  consumer, isolated listener, sanitizer checks and a five-minute soak.
