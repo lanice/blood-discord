@@ -35,7 +35,7 @@ test "reject malformed modes, keys, downgrades and endpoint injection" {
 }
 
 test "removal invalidates resume and stale server events" {
-    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, QuietVoice } {
         let c = Client.open("test")?
         defer Client.close(move c)
         c.gateway.online = true
@@ -52,7 +52,7 @@ test "removal invalidates resume and stale server events" {
 }
 
 test "channel selection never sends a denied join and confirms only our own explicit null state" {
-    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, QuietVoice } {
         let c = Client.open("test")?
         defer discord.Client.close(move c)
         c.directory.bot = 22
@@ -77,7 +77,7 @@ test "channel selection never sends a denied join and confirms only our own expl
 }
 
 test "a replaced voice session discards the endpoint, queued audio and key" {
-    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, QuietVoice } {
         let c = Client.open("test")?
         defer discord.Client.close(move c)
         c.directory.bot = 22
@@ -98,7 +98,7 @@ test "a replaced voice session discards the endpoint, queued audio and key" {
 }
 
 test "a guild snapshot invalidates absent membership and a retry checks the latest channel" {
-    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, QuietVoice } {
         let c = Client.open("token")?
         defer Client.close(move c)
         let target = destination(1, 2)
@@ -123,7 +123,7 @@ test "a guild snapshot invalidates absent membership and a retry checks the late
 }
 
 test "fresh READY cancels an unconfirmed switch and clears stale directory state" {
-    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, QuietVoice } {
         let c = Client.open("token")?
         defer Client.close(move c)
         c.directory.bot = 22
@@ -138,13 +138,25 @@ test "fresh READY cancels an unconfirmed switch and clears stale directory state
     }
 }
 
+priv shareable service TraceProbe { fn last() -> Option<VoiceStage> }
+
+priv layer TestTrace: VoiceTrace, TraceProbe {
+    let state: std.sync.Mutex<Option<VoiceStage>> = std.sync.Mutex.new(.None)
+    defer discard_trace(move state)
+    fn mark(stage: VoiceStage) { state.with { mut last => last = .Some(stage) } }
+    fn last() -> Option<VoiceStage> { state.with { mut last => last } }
+}
+
+priv fn discard_trace(move state: std.sync.Mutex<Option<VoiceStage>>) { let _ = std.sync.Mutex.into_inner(move state) }
+
 test "a voice handshake never starts UDP before Hello" {
-    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Random.Fixed } {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Random.Fixed, TestTrace } {
         let c = Client.open("token")?
         defer Client.close(move c)
         c.call.link.phase = .Identifying
         let early = std.json.Value.parse(r#"{"op":2,"d":{"ssrc":1,"port":5,"ip":"127.0.0.1","modes":[]}}"#)?
         assert (try voice_json(mut c.call, mut c.udp, early, 22, 100)) is .Err(.Protocol)
+        assert TraceProbe.last() == .Some(.BeforeHello)
         assert c.udp.is_none()
     }
 }

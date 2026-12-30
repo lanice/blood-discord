@@ -23,7 +23,23 @@ pub fn Client.open(token: [u8]) -> Client fails { Failure } {
     Client { gateway: Gateway { token: value } }
 }
 
-priv fn dispatch(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys.Net } fails { Failure } {
+/// Diagnostic markers for step_traced. Never include names, IDs, addresses,
+/// credentials, payloads or server-supplied explanations.
+@derive(Copy, Eq, Show)
+pub enum VoiceStage {
+    JoinSent, StateUpdate, ServerUpdate, Dial, Connected, Hello, Ready,
+    UdpDiscovery, UdpSelected, SessionDescription, Resumed, Closed { code: u16 },
+    ClientsConnect, ClientDisconnect, DaveEpoch, DavePrepare, DaveExecute,
+    DaveBinary { opcode: u8 }, DaveReset, InvalidSequence, BeforeHello, InvalidBinary,
+    ReceiveFailed, UdpFailed, DaveExpired, DuplicateHello, UnexpectedReady,
+    InvalidPortOrSsrc, InvalidIpv4, InvalidEndpoint, DialFailed, InvalidChannel, MissingSession
+}
+
+pub shareable service VoiceTrace { fn mark(stage: VoiceStage) }
+
+priv layer QuietVoice: VoiceTrace { fn mark(_stage: VoiceStage) {} }
+
+priv fn dispatch(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys.Net, VoiceTrace } fails { Failure } {
     if msg.kind == "READY" {
         let user = field(msg.data, "user")
         let id = snow(user, "id")
@@ -48,7 +64,7 @@ priv fn dispatch(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys
     }
 }
 
-priv fn pump(mut c: Client, now: u64) needs { Io } fails { Failure } {
+priv fn pump(mut c: Client, now: u64) needs { Io, VoiceTrace } fails { Failure } {
     if c.events.overflow { fail .Overflow }
     for _ in 0..32 {
         let message = try { gateway_step(mut c.gateway, now)? } catch {
@@ -81,6 +97,11 @@ priv fn stop(mut c: Client) needs { Native, std.sys.Net } {
 
 /// Advance time and I/O, then drain events with next_event. Call every 1–5 ms.
 pub fn Client.step(mut c: Client) needs { Io } {
+    provide { QuietVoice } { c.step_traced() }
+}
+
+/// Like step, with synchronous diagnostic markers independent of the event queue.
+pub fn Client.step_traced(mut c: Client) needs { Io, VoiceTrace } {
     if c.stopped { return }
     if (try pump(mut c, now_ms())) is .Err(reason) {
         stop(mut c)

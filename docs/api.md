@@ -62,6 +62,12 @@ pub fn clip(token: [u8], target: discord.Destination, packets: Vec<Vec<u8>>)
   time for local cryptography, native calls and resolver cleanup. Use a
   dedicated owner outside a real-time audio callback. No background task
   can send without the caller advancing the client.
+* `client.step_traced()` advances the same state as `step()` and additionally
+  needs `discord.VoiceTrace`. Provide a layer implementing `fn mark(stage: discord.VoiceStage)`
+  to observe voice routing, WebSocket, UDP and DAVE progress. Markers are
+  synchronous; keep the handler short. They contain only fixed categories,
+  numeric close codes and opcodes, never identifiers, addresses or payloads.
+  They are diagnostic, not readiness signals. Use `next_event()` for policy.
 * `client.next_event()` pops an optional typed event in order. Drain until
   empty after each step. Backpressure is fail-closed at 8,192 events. An
   overflow replaces the queue with one account failure.

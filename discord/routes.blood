@@ -55,7 +55,7 @@ priv fn open_link(mut c: Client, now: u64, resume: bool) needs { Native } fails 
     c.call.link.deadline = now + 12000
 }
 
-priv fn route_event(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys.Net } fails { Failure } {
+priv fn route_event(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.sys.Net, VoiceTrace } fails { Failure } {
     let guild = snow(msg.data, "guild_id")
     let state = msg.kind == "VOICE_STATE_UPDATE" && snow(msg.data, "user_id") == c.directory.bot
     if c.leaving is .Some(old) && guild == old.guild && state &&
@@ -75,22 +75,37 @@ priv fn route_event(mut c: Client, msg: Dispatch, now: u64) needs { Native, std.
         return
     }
     if guild != c.call.target.guild.value { return }
-    if state { own_state(mut c, msg.data, now)? }
-    else if msg.kind == "VOICE_SERVER_UPDATE" { server_update(mut c, msg.data, now) }
-    else { return }
-    if c.call.link.phase == .Waiting { open_link(mut c, now, false)? }
+    if state {
+        VoiceTrace.mark(.StateUpdate)
+        own_state(mut c, msg.data, now)?
+    } else if msg.kind == "VOICE_SERVER_UPDATE" {
+        VoiceTrace.mark(.ServerUpdate)
+        server_update(mut c, msg.data, now)
+    } else { return }
+    if c.call.link.phase == .Waiting {
+        if (try open_link(mut c, now, false)) is .Err(reason) {
+            if reason == .Protocol { VoiceTrace.mark(.InvalidEndpoint) }
+            VoiceTrace.mark(.DialFailed)
+            fail reason
+        }
+        if c.call.link.phase == .Identifying { VoiceTrace.mark(.Dial) }
+    }
 }
 
-priv fn own_state(mut c: Client, data: std.json.Value, now: u64) needs { Native, std.sys.Net } fails { Failure } {
+priv fn own_state(mut c: Client, data: std.json.Value, now: u64) needs { Native, std.sys.Net, VoiceTrace } fails { Failure } {
     let id = snow(data, "channel_id")
     if id == 0 {
         if data.get_view("channel_id") is .Some(value) && value.is_null() { fail .Removed }
+        VoiceTrace.mark(.InvalidChannel)
         fail .Protocol
     }
     if id != c.call.target.channel.value { fail .Moved }
     if flag(data, "mute") || flag(data, "suppress") || flag(data, "self_mute") { fail .Muted }
     let session = text(data, "session_id")
-    if session.is_empty() { fail .Protocol }
+    if session.is_empty() {
+        VoiceTrace.mark(.MissingSession)
+        fail .Protocol
+    }
     if !c.call.session.is_empty() && c.call.session != session {
         // Never reuse cached server details for a different session.
         release_link(mut c)
@@ -122,7 +137,7 @@ priv fn state_update(mut g: Gateway, guild: u64, channel: u64, now: u64) needs {
     send_gateway(mut g, "{\"op\":4,\"d\":{\"guild_id\":\"$guild\",\"channel_id\":$room,\"self_mute\":false,\"self_deaf\":true}}", now)?
 }
 
-priv fn route_step(mut c: Client, now: u64) needs { Native } fails { Failure } {
+priv fn route_step(mut c: Client, now: u64) needs { Native, VoiceTrace } fails { Failure } {
     if c.leaving is .Some(old) {
         if now < old.due { return }
         if old.attempts >= 3 { fail .LeaveTimeout }
@@ -137,10 +152,11 @@ priv fn route_step(mut c: Client, now: u64) needs { Native } fails { Failure } {
     }
     c.call = Call { request: next.id, target: next.target }
     state_update(mut c.gateway, next.target.guild.value, next.target.channel.value, now)?
+    VoiceTrace.mark(.JoinSent)
     c.call.link.deadline = now + 15000
 }
 
-priv fn drive_voice(mut c: Client, now: u64) needs { Io } fails { Failure } {
+priv fn drive_voice(mut c: Client, now: u64) needs { Io, VoiceTrace } fails { Failure } {
     if c.call.request == 0 || c.call.link.phase is .Ended | .Interrupted { return }
     if c.call.link.phase == .Waiting && now >= c.call.link.deadline { fail .Transport }
     voice_step(mut c.call, mut c.udp, c.directory.bot, now)?

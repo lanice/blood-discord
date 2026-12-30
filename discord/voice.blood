@@ -89,13 +89,22 @@ priv fn offered(data: std.json.Value) -> bool {
 }
 
 priv fn start_udp(mut link: Link, mut socket: Option<std.os.Fd>, data: std.json.Value, now: u64)
-    needs { std.sys.Net, std.sys.Random } fails { Failure } {
-    if link.phase != .Identifying || socket.is_some() { fail .Protocol }
+    needs { std.sys.Net, std.sys.Random, VoiceTrace } fails { Failure } {
+    if link.phase != .Identifying || socket.is_some() {
+        VoiceTrace.mark(.UnexpectedReady)
+        fail .Protocol
+    }
     let ssrc = number(data, "ssrc")
     let port = number(data, "port")
-    if port == 0 || port > 65535 || ssrc > 0xffffffff { fail .Protocol }
+    if port == 0 || port > 65535 || ssrc > 0xffffffff {
+        VoiceTrace.mark(.InvalidPortOrSsrc)
+        fail .Protocol
+    }
     if !offered(data) { fail .Encryption }
-    let .Ok(ip) = try std.sys.Ipv4Addr.parse(text(data, "ip")) else { fail .Protocol }
+    let .Ok(ip) = try std.sys.Ipv4Addr.parse(text(data, "ip")) else {
+        VoiceTrace.mark(.InvalidIpv4)
+        fail .Protocol
+    }
     link.media.ssrc = ssrc.to_u32()
     link.media.sequence = (std.rand.below(65536) ?? 0).to_u16()
     link.media.timestamp = (std.rand.below(4294967296) ?? 0).to_u32()
@@ -161,45 +170,63 @@ priv fn reset_epoch(mut link: Link, channel: u64, bot: u64) needs { Native } fai
 }
 
 priv fn voice_json(mut call: Call, mut socket: Option<std.os.Fd>, v: std.json.Value, bot: u64, now: u64)
-    needs { Io } fails { Failure } {
+    needs { Io, VoiceTrace } fails { Failure } {
     let op = number(v, "op")
-    if op != 8 && call.link.clock.interval == 0 { fail .Protocol }
+    if op != 8 && call.link.clock.interval == 0 {
+        VoiceTrace.mark(.BeforeHello)
+        fail .Protocol
+    }
     let data = field(v, "d")
     if field(v, "seq").as_u64() is .Some(s) {
-        if s > 65535 { fail .Protocol }
+        if s > 65535 {
+            VoiceTrace.mark(.InvalidSequence)
+            fail .Protocol
+        }
         call.link.seq = s.to_i64()
     }
     let channel = call.target.channel.value
     if op == 8 {
-        if call.link.clock.interval != 0 { fail .Protocol }
+        VoiceTrace.mark(.Hello)
+        if call.link.clock.interval != 0 {
+            VoiceTrace.mark(.DuplicateHello)
+            fail .Protocol
+        }
         call.link.clock = pulse(data, now, false)?
         identify_voice(call, bot)?
     } else if op == 6 {
         if call.link.clock.outstanding == .Some(number(data, "t")) { call.link.clock.outstanding = .None }
     } else if op == 2 {
+        VoiceTrace.mark(.Ready)
         start_udp(mut call.link, mut socket, data, now)?
+        VoiceTrace.mark(.UdpDiscovery)
     } else if op == 4 {
+        VoiceTrace.mark(.SessionDescription)
         if call.link.phase != .Selecting { fail .Encryption }
         call.link.media.key = description(data)?
         call.link.phase = .Active
         speaking(call.link)?
         reset_epoch(mut call.link, channel, bot)?
     } else if op == 9 {
+        VoiceTrace.mark(.Resumed)
         if call.link.phase != .Resuming { fail .Protocol }
         call.link.phase = .Active
         speaking(call.link)?
     } else if op == 11 {
+        VoiceTrace.mark(.ClientsConnect)
         if field(data, "user_ids") is .List(ids) {
             for id in ids.view_of() {
                 recognize(mut call.link.dave, std.num.parse_u64(id.as_str() ?? "") ?? 0, true)?
             }
         }
     } else if op == 13 {
+        VoiceTrace.mark(.ClientDisconnect)
         recognize(mut call.link.dave, snow(data, "user_id"), false)?
     } else if op == 24 {
+        VoiceTrace.mark(.DaveEpoch)
         if number(data, "protocol_version") != 1 || number(data, "epoch") != 1 { fail .Encryption }
         reset_epoch(mut call.link, channel, bot)?
     } else if op == 21 || op == 22 {
+        VoiceTrace.mark(if op == 21 { .DavePrepare } else { .DaveExecute })
         let id = field(data, "transition_id").as_u64() ?? 65536
         if id > 65535 { fail .Encryption }
         if op == 21 {
@@ -211,13 +238,22 @@ priv fn voice_json(mut call: Call, mut socket: Option<std.os.Fd>, v: std.json.Va
 }
 
 priv fn voice_step(mut call: Call, mut socket: Option<std.os.Fd>, bot: u64, now: u64)
-    needs { Io } fails { Failure } {
+    needs { Io, VoiceTrace } fails { Failure } {
     if call.link.phase is .Waiting | .Interrupted | .Ended { return }
     if call.link.phase != .Active && now >= call.link.deadline { fail .Transport }
     for _ in 0..32 {
-        let .Some(frame) = receive(mut call.link.wire, false)? else { break }
+        let connected = call.link.wire.connected
+        let next = try { receive(mut call.link.wire, false)? } catch {
+            reason => {
+                VoiceTrace.mark(.ReceiveFailed)
+                fail reason
+            }
+        }
+        if !connected && call.link.wire.connected { VoiceTrace.mark(.Connected) }
+        let .Some(frame) = next else { break }
         match frame {
             .Closed(code) => {
+                VoiceTrace.mark(.Closed { code })
                 if code == 4014 || code == 4022 { fail .Removed }
                 if code == 4016 || code == 4017 { fail .Encryption }
                 if code == 4021 { fail .RateLimited }
@@ -226,17 +262,31 @@ priv fn voice_step(mut call: Call, mut socket: Option<std.os.Fd>, bot: u64, now:
             }
             .Json(json) => voice_json(mut call, mut socket, json, bot, now)?
             .Binary(bytes) => {
-                if bytes.len() < 3 { fail .Protocol }
+                if bytes.len() < 3 {
+                    VoiceTrace.mark(.InvalidBinary)
+                    fail .Protocol
+                }
+                VoiceTrace.mark(.DaveBinary { opcode: bytes[2] })
                 let r = std.bytes.Reader.new(bytes)
                 call.link.seq = (r.u16_be() ?? 0).to_i64()
                 if !mls(mut call.link.dave, call.link.wire, bytes[2], bytes[3..], now)? {
+                    VoiceTrace.mark(.DaveReset)
                     reset_epoch(mut call.link, call.target.channel.value, bot)?
                 }
             }
         }
     }
-    if expired(call.link.dave, now) { fail .Encryption }
-    if call.link.phase == .Discovering && socket is .Some(fd) { select_udp(mut call.link, fd, now)? }
+    if expired(call.link.dave, now) {
+        VoiceTrace.mark(.DaveExpired)
+        fail .Encryption
+    }
+    if call.link.phase == .Discovering && socket is .Some(fd) {
+        if (try select_udp(mut call.link, fd, now)) is .Err(reason) {
+            VoiceTrace.mark(.UdpFailed)
+            fail reason
+        }
+        if call.link.phase == .Selecting { VoiceTrace.mark(.UdpSelected) }
+    }
     if heartbeat(call.link.clock, now)? {
         write_frame(call.link.wire, "{\"op\":3,\"d\":{\"t\":$now,\"seq_ack\":${call.link.seq}}}")?
         record_beat(mut call.link.clock, now)

@@ -4,6 +4,8 @@
 
 * Honor non-default WebSocket ports in `VOICE_SERVER_UPDATE`. Previously,
   joining failed with `Failure.Protocol` when Discord assigned such an endpoint.
+* Add `Client.step_traced()` for opt-in, typed voice diagnostics without logging
+  private data. Existing `Client.step()` callers need no changes.
 
 ## 0.1.0 — 2026-12-29
 

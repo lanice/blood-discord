@@ -54,7 +54,7 @@ test "the 121st Gateway message in a rolling minute is refused" {
 }
 
 test "typed events redact credentials even if the peer puts them in names" {
-    provide { Native, std.sys.Clock.Test, std.sys.Net.Live } {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, QuietVoice } {
         let c = Client.open("opaque-canary")?
         defer Client.close(move c)
         let ready = std.json.Value.parse(r#"{"user":{"id":"22","bot":true,"username":"user opaque-canary"}}"#)?
