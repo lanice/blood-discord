@@ -6,49 +6,9 @@ login, one selected channel and at most one pending replacement.
 
 ## Example
 
-This helper sends a short, already encoded clip. Supply a finite sequence
-including five final silence packets. Provide `discord.Native` alongside
-the host's Clock, Random and Net at the executable boundary. The helper
-stops on faults and counts complete writes. For file parsing, explicit
-departure, error reporting and longer streams see [send.blood](../examples/send.blood).
-
-```blood
-namespace demo
-
-pub fn clip(token: [u8], target: discord.Destination, packets: Vec<Vec<u8>>)
-    -> bool needs { discord.Io } {
-    if packets.is_empty() { return false }
-    let .Ok(client) = try discord.Client.open(token) else { return false }
-    defer discord.Client.close(move client)
-    let requested = false
-    let ready = false
-    let queued: u64 = 0
-    let written: u64 = 0
-    let end = discord.now_ms() + 30000
-    while discord.now_ms() < end {
-        client.step()
-        while client.next_event() is .Some(event) {
-            match event {
-                .ChannelChanged(ch) if !requested && ch.target == target => {
-                    requested = true
-                    client.join(target, 1)
-                }
-                .Voice { request: 1, encrypted, .. } => ready = encrypted
-                .Written { request: 1, .. } => written += 1
-                .Interrupted | .Failed { .. } => { return false }
-                _ => {}
-            }
-        }
-        if written == packets.len() { return true }
-        while ready && queued < packets.len() && client.buffered_ms() < 60 {
-            if client.send(packets[queued]) != .Queued { return false }
-            queued += 1
-        }
-        std.sys.Clock.sleep(std.time.millis(2))
-    }
-    false
-}
-```
+The [short clip example](../README.md#send-a-short-clip) joins a channel,
+waits for encryption and counts completed writes. For file parsing, explicit
+departure and error reporting, see [send.blood](../examples/send.blood).
 
 ## Ownership and progress
 

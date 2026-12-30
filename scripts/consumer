@@ -8,7 +8,7 @@ trap 'rm -rf "$work"' EXIT
 git clone --bare --quiet --no-local . "$work/snapshot.git"
 mkdir "$work/client"
 git archive "$revision" examples/offline.blood examples/send.blood | tar -x --strip-components=1 -C "$work/client"
-git show "$revision:docs/api.md" | sed -n '/^namespace demo$/,/^}$/p' >"$work/client/api.blood"
+git show "$revision:README.md" | sed -n '/^namespace demo$/,/^}$/p' >"$work/client/api.blood"
 grep -q 'pub fn clip' "$work/client/api.blood"
 cd "$work/client"
 export BLOOD_PKG_CACHE=$work/packages GIT_TERMINAL_PROMPT=0
