@@ -13,8 +13,8 @@ Your application supplies 20 ms Opus packets and drives the event loop.
 From a Blood 0.0.26 project on x86_64 Linux:
 
 ```sh
-blood pkg add https://github.com/lanice/blood-discord.git --tag v0.1.1 \
-  --name discord --path discord --caps Clock,Net,Random --allow-ffi
+blood pkg add github:lanice/blood-discord@v0.1.1 \
+  --path discord --caps Clock,Net,Random --allow-ffi
 blood pkg lock
 ```
 

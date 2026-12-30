@@ -5,8 +5,8 @@
 Run these commands in your Blood 0.0.26 application, not in this workspace:
 
 ```sh
-blood pkg add https://github.com/lanice/blood-discord.git --tag v0.1.1 \
-  --name discord --path discord --caps Clock,Net,Random --allow-ffi
+blood pkg add github:lanice/blood-discord@v0.1.1 \
+  --path discord --caps Clock,Net,Random --allow-ffi
 blood pkg lock
 blood pkg fetch
 blood check
@@ -14,7 +14,7 @@ blood check
 
 `--path discord` selects the [library](../discord/package.blood) rather than the
 workspace. The package and namespace are both `discord`. To pin a specific
-commit instead, replace `--tag v0.1.1` with `--rev` and its full commit SHA.
+commit instead, replace `v0.1.1` after the `@` with the full commit SHA.
 Commit `package.blood` and `package.lock` together. See `blood guide packages`.
 
 Your application's `caps` must cover `.Clock`, `.Net` and `.Random`.
