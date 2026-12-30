@@ -74,7 +74,7 @@ shows how to read a bot token from stdin, append silence and wait for a confirme
 - Each client sends to one regular server voice channel at a time. No stage channels, chat, audio capture or encoding.
 - Call `client.step()` every 1–5 ms during playback. The client does not run a background thread for you.
 - For continuous playback, handle [`ServerMute`](docs/api.md#events-and-recovery) by pausing your producer and continuing to poll. The short clip above stops instead.
-- **v0.2.1:** [Isolated voice tests](docs/verification.md) passed. Live Discord testing is incomplete.
+- **v0.2.1:** [Isolated voice tests](docs/verification.md) passed. A user reported that it works well on Discord in SirenSynth. The full live checklist has not been recorded for this version.
 
 ## Documentation
 
