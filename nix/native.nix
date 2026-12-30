@@ -42,14 +42,22 @@ stdenv.mkDerivation {
     cp ${../LICENSE} blood-discord.txt
     cp ${dave}/licenses/libdave libdave.txt
     cp ${../licenses/WebRTC.txt} webrtc.txt
-    tar xOf ${dave.mlspp.src} --wildcards --no-wildcards-match-slash '*/LICENSE' >mlspp.txt
-    cp ${nlohmann_json.src}/LICENSE.MIT nlohmann-json.txt
-    grep '^- The class contains ' ${nlohmann_json.src}/README.md >nlohmann-json-components.txt
-    cp ${libsodium.src}/LICENSE libsodium.txt
-    tar xOf ${libopus.src} opus-${libopus.version}/COPYING >opus.txt
-    tar xOf ${curl.src} curl-${curl.version}/COPYING >curl.txt
-    tar xOf ${zlib.src} zlib-${zlib.version}/LICENSE >zlib.txt
-    tar xOf ${openssl.src} openssl-${openssl.version}/LICENSE.txt >openssl.txt
+    # nixpkgs may fetch a source as an archive or as a directory.
+    show() {
+      if [ -d "$1" ]; then
+        cat "$1/$2"
+      else
+        tar xOf "$1" --wildcards --no-wildcards-match-slash "*/$2"
+      fi
+    }
+    show ${dave.mlspp.src} LICENSE >mlspp.txt
+    show ${nlohmann_json.src} LICENSE.MIT >nlohmann-json.txt
+    show ${nlohmann_json.src} README.md | grep '^- The class contains ' >nlohmann-json-components.txt
+    show ${libsodium.src} LICENSE >libsodium.txt
+    show ${libopus.src} COPYING >opus.txt
+    show ${curl.src} COPYING >curl.txt
+    show ${zlib.src} LICENSE >zlib.txt
+    show ${openssl.src} LICENSE.txt >openssl.txt
     for f in *.txt; do test -s "$f"; done
   '';
 }

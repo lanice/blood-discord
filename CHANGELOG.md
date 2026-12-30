@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* Fix the native build with newer nixpkgs, which fetches libopus from Git. The
+  license notices are now copied from both source archives and directories.
+* Update nixpkgs: curl 8.24.0, OpenSSL 3.5.10, zlib 1.4 and a newer libsodium.
+
 ## 0.2.1
 
 * Build and test with Blood 0.0.27. No API or behavior changes.

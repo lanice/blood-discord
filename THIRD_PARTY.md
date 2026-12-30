@@ -16,10 +16,10 @@ cat "$out"/share/licenses/discord-io/*.txt
 | [WebRTC](licenses/WebRTC.txt) | As included by libdave | BSD-3-Clause, The WebRTC project authors | [LEB128 routines](https://github.com/discord/libdave/blob/b5463c443df74db75a713c775b09a847621e6d62/cpp/src/utils/leb128.cpp) |
 | [MLS++](https://github.com/cisco/mlspp/tree/1cc50a124a3bc4e143a787ec934280dc70c1034d) | 1cc50a124a3bc4e143a787ec934280dc70c1034d | BSD-2-Clause, Cisco Systems | MLS implementation linked privately into libdave |
 | [JSON for Modern C++](https://github.com/nlohmann/json/tree/v3.12.0) | 3.12.0 | MIT | Header dependency for MLS++ |
-| [OpenSSL](https://github.com/openssl/openssl/tree/openssl-3.5.8) | 3.5.8 | Apache-2.0 | TLS and upstream MLS/DAVE primitives |
-| [curl](https://github.com/curl/curl/tree/curl-8_22_0) | 8.22.0 | curl | HTTP, WebSockets, verified TLS via OpenSSL |
-| [zlib](https://github.com/madler/zlib/tree/v1.3.2) | 1.3.2 | Zlib | Streaming Gateway inflate |
-| [libsodium](https://github.com/jedisct1/libsodium/tree/2c61b499e7cea2d873a9afee220c946601f78beb) | 1.0.22-unstable-2026-08-13 | ISC | Authenticated RTP encryption |
+| [OpenSSL](https://github.com/openssl/openssl/tree/openssl-3.5.10) | 3.5.10 | Apache-2.0 | TLS and upstream MLS/DAVE primitives |
+| [curl](https://github.com/curl/curl/tree/curl-8_24_0) | 8.24.0 | curl | HTTP, WebSockets, verified TLS via OpenSSL |
+| [zlib](https://github.com/madler/zlib/tree/v1.4) | 1.4 | Zlib | Streaming Gateway inflate |
+| [libsodium](https://github.com/jedisct1/libsodium/tree/05de1ce8088d4281a6264800070baf4ddf17b6a4) | 1.0.22-unstable-2026-11-26 | ISC | Authenticated RTP encryption |
 | [Opus](https://github.com/xiph/opus/tree/v1.6.1) | 1.6.1 | BSD-3-Clause and included notices | Packet parser and duration, diagnostic encoder in the example only |
 
 [JSON for Modern C++ notices](https://github.com/nlohmann/json/tree/v3.12.0#license)

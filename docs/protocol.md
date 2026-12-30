@@ -16,7 +16,7 @@ libcurl's multi and WebSocket APIs with **OpenSSL 3** for both HTTPS and WSS.
 No Discord connection uses Blood's TLS or cryptographic implementations.
 
 * [network.c](../native/network.c) requires OpenSSL 3 and asynchronous DNS.
-  The pinned curl 8.22.0 build enables WSS explicitly. Check the backend with
+  The pinned curl 8.24.0 build enables WSS explicitly. Check the backend with
   `"$(nix build .#curl.bin --no-link --print-out-paths)"/bin/curl -V`.
   TLS 1.2 is the floor. [Peer verification](https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYPEER.html)
   is 1 and [hostname verification](https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYHOST.html)
