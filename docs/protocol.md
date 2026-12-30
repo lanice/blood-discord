@@ -31,7 +31,9 @@ No Discord connection uses Blood's TLS or cryptographic implementations.
 * REST authorization and Gateway Identify/Resume use the bare bot credential.
   Only the fixed API and validated Discord Gateway subdomains receive it.
   Voice Identify/Resume use the separate token from an authenticated
-  VOICE_SERVER_UPDATE. Only a host, optionally ending in `:443`, is accepted.
+  [VOICE_SERVER_UPDATE](https://docs.discord.com/developers/topics/voice-connections#retrieving-voice-server-information).
+  Only a hostname and optional decimal port (1–65535) are accepted. The
+  client uses WSS on the advertised port, defaulting to 443 when omitted.
   Voice hosts and UDP addresses are supplied by Discord. The host check
   prevents URL syntax injection, it is not an independent IP allowlist.
 * The library exposes fixed failures, drops curl error text and does not

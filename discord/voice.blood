@@ -27,10 +27,20 @@ priv struct Call {
     link: Link = Link {}
 }
 
-priv fn voice_url(host: str) -> str fails { Failure } {
-    // Only a hostname from the authenticated VOICE_SERVER_UPDATE. The
-    // short-lived voice token never goes to a REST or Gateway endpoint.
-    let name = std.text.strip_suffix(host, ":443") ?? host.clone()
+priv fn voice_url(endpoint: str) -> str fails { Failure } {
+    // VOICE_SERVER_UPDATE supplies a hostname and optional WebSocket port,
+    // not a URL. Keep the scheme and path fixed even on non-default ports.
+    let port: u64 = 443
+    let name = match try endpoint.split_once(":") {
+        .Ok(parts) => {
+            let digits = std.bytes.of_str(parts.after)
+            if digits.is_empty() || digits.len() > 5 || digits.any({ b => b < '0' || b > '9' }) { fail .Protocol }
+            port = parts.after.parse_u64() ?? 0
+            if port == 0 || port > 65535 { fail .Protocol }
+            parts.before
+        }
+        .Err(_) => endpoint.clone()
+    }
     if name.is_empty() || name.len() > 253 { fail .Protocol }
     for part in std.text.split(name, ".") {
         if part.is_empty() || part.len() > 63 { fail .Protocol }
@@ -40,7 +50,7 @@ priv fn voice_url(host: str) -> str fails { Failure } {
             }
         }
     }
-    "wss://$name/?v=8"
+    if port == 443 { "wss://$name/?v=8" } else { "wss://$name:$port/?v=8" }
 }
 
 priv fn identify_voice(call: Call, bot: u64) needs { Native } fails { Failure } {

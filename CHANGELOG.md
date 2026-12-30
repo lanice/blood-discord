@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Honor non-default WebSocket ports in `VOICE_SERVER_UPDATE`. Previously,
+  joining failed with `Failure.Protocol` when Discord assigned such an endpoint.
+
 ## 0.1.0 — 2026-12-29
 
 Initial `discord` package for Blood 0.0.26 on x86_64 Linux. Each bot client

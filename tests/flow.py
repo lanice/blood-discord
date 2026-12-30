@@ -181,10 +181,13 @@ class Service(asyncio.DatagramProtocol):
                     "VOICE_SERVER_UPDATE",
                     guild_id="10",
                     token="voice-canary",
-                    endpoint="voice.discord.media:443",
+                    endpoint="voice.discord.media:30443",
                 )
 
     async def call(self, ws):
+        # The fixture also redirects port 443 here. Verify the client kept
+        # the advertised port rather than silently falling back to 443.
+        assert ws.request.headers["Host"] == "voice.discord.media:30443"
         self.voice = ws
         await ws.send('{"op":8,"d":{"heartbeat_interval":400}}')
         async for frame in ws:
