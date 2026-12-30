@@ -42,6 +42,10 @@ priv fn run(mut client: discord.Client, target: discord.Destination, frames: Vec
                     written += 1
                     deadline = discord.now_ms() + 30000
                 }
+                .ServerMute { request: 1, muted: true } => {
+                    std.sys.Stdio.eprintln("Server-muted. Stopping the diagnostic.")
+                    return 1
+                }
                 .Failed { reason, .. } => {
                     std.sys.Stdio.eprintln("Discord failed ($reason)")
                     return 1

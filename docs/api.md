@@ -57,9 +57,16 @@ departure and error reporting, see [send.blood](../examples/send.blood).
 | ChannelChanged(ch) / ChannelRemoved(id) | Upsert or remove by channel ID. Channel includes target, name, allowed and full. Preflight is checked again at join. |
 | Interrupted | Suspend the producer. Unwritten packets are discarded. The Gateway is attempting bounded recovery. |
 | Restored | The account connection recovered. Wait for fresh voice readiness. A fresh Identify also invalidates old selection and directory state. |
-| Voice { request, transport, encrypted } | Only both flags true on the selected request allow sending. Either can change after initial setup. |
+| Voice { request, transport, encrypted } | Both flags must be true on the selected request. They can change independently of a server mute. |
+| ServerMute { request, muted } | Pause production while muted. Keep polling the same call so a moderator can unmute it. |
 | Written { request, sequence, timestamp } | A complete protected datagram reached the local UDP socket. No remote acknowledgement is implied. |
 | Failed { request, reason } | Request zero terminates this client. Other failures apply to the matching voice operation. |
+
+A server mute can already be in effect when joining. It clears queued audio and
+makes `send` return `.NotReady` without leaving or interrupting the handshake.
+After `ServerMute { muted: false, .. }`, wait for a fresh `Voice` event with
+both flags true before refilling. Checked resumes report the current mute state
+under the new request. Moves and removals still require explicit selection.
 
 `client.resume(target, request)` is a caller-selected WebSocket recovery
 attempt. Wait for an online account. Use the same destination and a new
@@ -74,7 +81,8 @@ application. Leave when abandoning the selection.
 | Network / Certificate | Check reachability or CA configuration. Reopen only after an account failure is resolved. |
 | RateLimited / Sharding | Stop retrying. Wait for rate limits or use a sharded implementation. |
 | Protocol / Overflow / LeaveTimeout | Stop the affected session, check version and poll cadence, then reconnect explicitly. |
-| Missing / Denied / Full / Muted | Refresh the choice after fixing access, occupancy or mute state. |
+| Missing / Denied / Full | Refresh the choice after fixing access or occupancy. |
+| Muted | Self-mute or suppression, not a moderator's server mute. Stop the stream. |
 | Moved / Removed | Clear the choice. Require explicit rejoin. |
 | Encryption | Stop producing media. Check DAVE support and key exchange before a fresh selection. |
 | Transport | Consider a bounded checked resume while still present. A new voice session requires a new join. |

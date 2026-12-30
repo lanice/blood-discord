@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+* A server mute now suspends sending without ending the voice session, even
+  when joining an already-muted channel. Queued audio is discarded. Keep
+  polling while muted so a moderator can unmute the bot in place.
+* **API change:** exhaustive `Event` matches must handle `ServerMute { request,
+  muted }`. Wait for unmute and fresh voice readiness before sending again.
+  Self-mute and suppression still report `Failure.Muted`.
+
 ## 0.1.1 — 2026-12-29
 
 * Honor non-default WebSocket ports in `VOICE_SERVER_UPDATE`. Previously,

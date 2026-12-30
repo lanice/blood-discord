@@ -13,7 +13,7 @@ Your application supplies 20 ms Opus packets and drives the event loop.
 From a Blood 0.0.26 project on x86_64 Linux:
 
 ```sh
-blood pkg add github:lanice/blood-discord@v0.1.1 \
+blood pkg add github:lanice/blood-discord@v0.2.0 \
   --path discord --caps Clock,Net,Random --allow-ffi
 blood pkg lock
 ```
@@ -49,7 +49,7 @@ pub fn clip(token: [u8], target: discord.Destination, packets: Vec<Vec<u8>>)
                 }
                 .Voice { request: 1, transport, encrypted } => ready = transport && encrypted
                 .Written { request: 1, .. } => written += 1
-                .Interrupted | .Failed { .. } => { return false }
+                .ServerMute { muted: true, .. } | .Interrupted | .Failed { .. } => { return false }
                 _ => {}
             }
         }
@@ -73,7 +73,8 @@ shows how to read a bot token from stdin, append silence and wait for a confirme
 - The bot needs **View Channel**, **Connect** and **Speak**. A listener must be present for DAVE key exchange.
 - Each client sends to one regular server voice channel at a time. No stage channels, chat, audio capture or encoding.
 - Call `client.step()` every 1–5 ms during playback. The client does not run a background thread for you.
-- **v0.1.1:** [Isolated voice tests](docs/verification.md) passed. Live Discord testing is incomplete.
+- For continuous playback, handle [`ServerMute`](docs/api.md#events-and-recovery) by pausing your producer and continuing to poll. The short clip above stops instead.
+- **v0.2.0:** [Isolated voice tests](docs/verification.md) passed. Live Discord testing is incomplete.
 
 ## Documentation
 

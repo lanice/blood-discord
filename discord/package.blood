@@ -1,6 +1,6 @@
 Package {
     name: "discord"
-    version: "0.1.1"
+    version: "0.2.0"
     caps: [.Clock, .Net, .Random]
     ffi: Ffi {
         symbols: ["bd_*"]
