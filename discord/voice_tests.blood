@@ -76,6 +76,43 @@ test "channel selection never sends a denied join and confirms only our own expl
     }
 }
 
+test "joining while server muted retains membership until a moderator can unmute" {
+    provide { Native, std.sys.Clock.Test, std.sys.Net.Live, QuietVoice } {
+        let c = Client.open("test")?
+        defer Client.close(move c)
+        c.directory.bot = 22
+        c.gateway.online = true
+        let guild = std.json.Value.parse(r#"{"id":"1","owner_id":"22","name":"G","channels":[{"id":"2","type":2}]}"#)?
+        directory_update(mut c.directory, "GUILD_CREATE", guild, mut c.events)
+        c.events.pending.clear()
+        c.call = Call { request: 4, target: destination(1, 2) }
+        let muted = std.json.Value.parse(r#"{"guild_id":"1","user_id":"22","channel_id":"2","session_id":"first","mute":true}"#)?
+        dispatch(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: muted.clone() }, 0)?
+        assert c.next_event() is .Some(.ServerMute { request: 4, muted: true })
+        assert c.call.session == "first" && c.call.request == 4 && c.call.server_muted
+        assert c.send([0xf8, 0xff, 0xfe]) == .NotReady
+        let partial = std.json.Value.parse(r#"{"guild_id":"1","user_id":"22","channel_id":"2","session_id":"first"}"#)?
+        route_event(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: partial }, 1)?
+        assert c.call.server_muted && c.next_event().is_none()
+        let unmuted = std.json.Value.parse(r#"{"guild_id":"1","user_id":"22","channel_id":"2","session_id":"first","mute":false}"#)?
+        dispatch(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: unmuted }, 2)?
+        assert c.next_event() is .Some(.ServerMute { request: 4, muted: false })
+        assert !c.call.server_muted && c.call.link.phase == .Waiting && !c.is_leaving()
+        assert c.send([0xf8, 0xff, 0xfe]) == .NotReady
+        c.call.link.phase = .Active
+        c.call.link.media.queue.push_back([0xf8, 0xff, 0xfe])
+        c.call.link.reported = .Some(true)
+        dispatch(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: muted }, 3)?
+        assert c.next_event() is .Some(.ServerMute { request: 4, muted: true })
+        assert c.buffered_ms() == 0 && c.call.link.phase == .Active
+        assert c.call.link.reported.is_none() && !c.is_leaving()
+        let removed = std.json.Value.parse(r#"{"guild_id":"1","user_id":"22","channel_id":null,"mute":true}"#)?
+        dispatch(mut c, Dispatch { kind: "VOICE_STATE_UPDATE", data: removed }, 4)?
+        assert c.next_event() is .Some(.Failed { request: 4, reason: .Removed })
+        assert c.call.request == 0 && !c.call.server_muted
+    }
+}
+
 test "a replaced voice session discards the endpoint, queued audio and key" {
     provide { Native, std.sys.Clock.Test, std.sys.Net.Live, QuietVoice } {
         let c = Client.open("test")?

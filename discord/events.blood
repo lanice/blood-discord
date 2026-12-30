@@ -32,6 +32,7 @@ pub enum Event {
     ChannelChanged(Channel)
     ChannelRemoved(ChannelId)
     Voice { request: u64, transport: bool, encrypted: bool }
+    ServerMute { request: u64, muted: bool }
     Written { request: u64, sequence: u16, timestamp: u32 }
     Failed { request: u64, reason: Failure }
 }

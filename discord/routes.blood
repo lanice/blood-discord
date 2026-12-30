@@ -100,7 +100,7 @@ priv fn own_state(mut c: Client, data: std.json.Value, now: u64) needs { Native,
         fail .Protocol
     }
     if id != c.call.target.channel.value { fail .Moved }
-    if flag(data, "mute") || flag(data, "suppress") || flag(data, "self_mute") { fail .Muted }
+    if flag(data, "suppress") || flag(data, "self_mute") { fail .Muted }
     let session = text(data, "session_id")
     if session.is_empty() {
         VoiceTrace.mark(.MissingSession)
@@ -116,6 +116,13 @@ priv fn own_state(mut c: Client, data: std.json.Value, now: u64) needs { Native,
     }
     std.text.zeroize(mut c.call.session)
     c.call.session = session
+    // A moderator may need the bot in voice to clear a persistent server mute.
+    // Keep the handshake and heartbeats running. Only an explicit false unmutes.
+    if field(data, "mute").as_bool() is .Some(muted) && muted != c.call.server_muted {
+        c.call.server_muted = muted
+        suspend(mut c)
+        post(mut c.events, .ServerMute { request: c.call.request, muted })
+    }
 }
 
 priv fn server_update(mut c: Client, data: std.json.Value, now: u64) needs { Native, std.sys.Net } {
@@ -167,7 +174,7 @@ priv fn drive_voice(mut c: Client, now: u64) needs { Io, VoiceTrace } fails { Fa
         c.call.link.reported = .Some(encrypted)
         post(mut c.events, .Voice { request: c.call.request, transport: true, encrypted })
     }
-    if !encrypted {
+    if !encrypted || c.call.server_muted {
         c.call.link.media.queue.clear()
         return
     }
@@ -229,6 +236,8 @@ pub fn Client.resume(mut c: Client, target: Destination, request: u64) needs { N
         return
     }
     suspend(mut c)
+    // A new request supersedes any mute notifications still queued for the old one.
+    post(mut c.events, .ServerMute { request, muted: c.call.server_muted })
     if (try open_link(mut c, now_ms(), true)) is .Err(reason) { failed(mut c, reason) }
 }
 
@@ -237,7 +246,7 @@ pub fn Client.buffered_ms(c: Client) -> u64 { c.call.link.media.queue.len() * 20
 
 /// Queue one Opus packet. Written events confirm local UDP writes only.
 pub fn Client.send(mut c: Client, packet: [u8]) -> Enqueue needs { Native } {
-    if c.stopped || c.events.overflow || !c.gateway.online || c.call.link.phase != .Active ||
+    if c.stopped || c.events.overflow || !c.gateway.online || c.call.server_muted || c.call.link.phase != .Active ||
         c.call.link.media.key.len() != 32 || c.nonce > 0xffffffff ||
         c.call.link.reported != .Some(true) || !secure(c.call.link.dave) { return .NotReady }
     enqueue(mut c.call.link.media, packet)

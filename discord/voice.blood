@@ -22,6 +22,7 @@ priv struct Call {
     target: Destination
     request: u64
     session: str = ""
+    server_muted: bool = false
     endpoint: str = ""
     token: str = ""
     link: Link = Link {}
