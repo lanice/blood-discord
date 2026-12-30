@@ -10,18 +10,15 @@ Your application supplies 20 ms Opus packets and drives the event loop.
 
 ## Install
 
-From your application directory on x86_64 Linux, enter the Nix shell for Blood 0.0.26
-and the matching native library:
+From a Blood 0.0.26 project on x86_64 Linux:
 
 ```sh
-nix develop github:lanice/blood-discord/v0.1.1
 blood pkg add https://github.com/lanice/blood-discord.git --tag v0.1.1 \
   --name discord --path discord --caps Clock,Net,Random --allow-ffi
 blood pkg lock
 ```
 
-To try the [offline example](examples/offline.blood) without a token or Discord connection,
-run `nix develop -c blood run example.main` from a clone of this repository.
+The package links against `libdiscord_io`. Follow the [native setup guide](docs/guide.md#native-link-requirements) to build the matching library.
 
 ## Send a short clip
 
@@ -80,6 +77,6 @@ shows how to read a bot token from stdin, append silence and wait for a confirme
 
 ## Documentation
 
-[Building without Nix](docs/guide.md#building-without-nix) · [Client API](docs/api.md) · [Packet format](docs/api.md#packet-contract) · [Troubleshooting](docs/guide.md#compatibility-and-troubleshooting) · [Protocol](docs/protocol.md)
+[Offline example](examples/offline.blood) · [Client API](docs/api.md) · [Packet format](docs/api.md#packet-contract) · [Troubleshooting](docs/guide.md#compatibility-and-troubleshooting) · [Protocol](docs/protocol.md)
 
 [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)
