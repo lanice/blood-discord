@@ -148,6 +148,5 @@ Blood owns all input and output slices. No native callback retains a slice
 or calls Blood. Raw handles stay private to [native.blood](../discord/native.blood).
 
 The [HTTP User Agent](https://docs.discord.com/developers/reference#user-agent)
-currently gives the Blood language URL, the candidate version and the
-package name. Replace the URL in `discord/wire.blood` with the approved
-library homepage before tagging. The value is sent as metadata only.
+in [wire.blood](../discord/wire.blood) identifies the project by its GitHub
+URL, package name and version. The URL is metadata, not a connection target.
