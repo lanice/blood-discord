@@ -14,6 +14,6 @@ applications supply encoded Opus.
   offline example or opt-in diagnostic sender. Verification includes a Git
   consumer, isolated listener, sanitizer checks and a five-minute soak.
 
-The isolated soak authenticated 15,000 packets. A downstream user reported
-successful playback in SirenSynth, but the full live Discord acceptance
-checklist has not been completed for this version.
+The isolated soak authenticated 15,000 packets. Playback was reported to
+work in SirenSynth, but [live Discord testing](docs/verification.md#testing-with-discord)
+remains incomplete for this version.
