@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 — 2026-12-29
 
 * Honor non-default WebSocket ports in `VOICE_SERVER_UPDATE`. Previously,
   joining failed with `Failure.Protocol` when Discord assigned such an endpoint.

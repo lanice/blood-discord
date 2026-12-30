@@ -9,8 +9,8 @@ Each client can send to one regular server voice channel at a time. It doesn’t
 From your application directory on x86_64 Linux, use the Nix shell for Blood 0.0.26 and the matching native library:
 
 ```sh
-nix develop github:lanice/blood-discord/v0.1.0
-blood pkg add https://github.com/lanice/blood-discord.git --tag v0.1.0 \
+nix develop github:lanice/blood-discord/v0.1.1
+blood pkg add https://github.com/lanice/blood-discord.git --tag v0.1.1 \
   --name discord --path discord --caps Clock,Net,Random --allow-ffi
 blood pkg lock
 ```
@@ -27,6 +27,6 @@ nix develop -c blood run example.main
 
 The [offline example](examples/offline.blood) checks the native clock and validates an Opus packet without contacting Discord.
 
-**v0.1.0:** [Isolated voice tests](docs/verification.md) passed. Live Discord testing is incomplete.
+**v0.1.1:** [Isolated voice tests](docs/verification.md) passed. Live Discord testing is incomplete.
 
 [Troubleshooting](docs/guide.md#compatibility-and-troubleshooting) · [Protocol](docs/protocol.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)

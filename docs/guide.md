@@ -5,7 +5,7 @@
 Run these commands in your Blood 0.0.26 application, not in this workspace:
 
 ```sh
-blood pkg add https://github.com/lanice/blood-discord.git --tag v0.1.0 \
+blood pkg add https://github.com/lanice/blood-discord.git --tag v0.1.1 \
   --name discord --path discord --caps Clock,Net,Random --allow-ffi
 blood pkg lock
 blood pkg fetch
@@ -14,7 +14,7 @@ blood check
 
 `--path discord` selects the [library](../discord/package.blood) rather than the
 workspace. The package and namespace are both `discord`. To pin a specific
-commit instead, replace `--tag v0.1.0` with `--rev` and its full commit SHA.
+commit instead, replace `--tag v0.1.1` with `--rev` and its full commit SHA.
 Commit `package.blood` and `package.lock` together. See `blood guide packages`.
 
 Your application's `caps` must cover `.Clock`, `.Net` and `.Random`.
@@ -27,11 +27,11 @@ The FFI grant trusts native code; see the [trust boundary](protocol.md#trust-bou
 
 Blood fetches source, **not** the native binding. The manifest permits
 `bd_*` and links `-ldiscord_io`. Build the binding from the **same Git
-revision** as the locked package. For v0.1.0, enter the pinned Nix shell
+revision** as the locked package. For v0.1.1, enter the pinned Nix shell
 from your application directory and build your own entry point:
 
 ```sh
-nix develop github:lanice/blood-discord/v0.1.0
+nix develop github:lanice/blood-discord/v0.1.1
 blood build app.main --release -o app
 ```
 
