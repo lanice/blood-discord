@@ -7,12 +7,13 @@ sender.
 
 ## Trust boundary
 
-Blood 0.0.27 warns that its native TLS and crypto are unaudited. The
-[release README](https://github.com/anomalyco/blood/blob/v0.0.27/README.md)
-and [optional OpenSSL package](https://github.com/anomalyco/blood/tree/v0.0.27/pkg/tls/openssl)
-were reviewed. That shim supports peer verification and
-`X509_VERIFY_PARAM_set1_host` with caller-supplied roots. This client uses
-libcurl's multi and WebSocket APIs with **OpenSSL 3** for both HTTPS and WSS.
+Blood 0.0.28 warns that its native TLS and crypto are unaudited. The
+[release README](https://github.com/anomalyco/blood/blob/v0.0.28/README.md)
+and [optional AWS-LC package](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/tls/awslc),
+which replaced Blood's OpenSSL package, were reviewed. That shim supports peer
+verification and `X509_VERIFY_PARAM_set1_host` with caller-supplied roots, but
+only TLS 1.3. This client uses libcurl's multi and WebSocket APIs with
+**OpenSSL 3** for both HTTPS and WSS.
 No Discord connection uses Blood's TLS or cryptographic implementations.
 
 * [network.c](../native/network.c) requires OpenSSL 3 and asynchronous DNS.

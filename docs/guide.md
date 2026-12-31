@@ -2,10 +2,10 @@
 
 ## Install from Git
 
-Run these commands in your Blood 0.0.27 application, not in this workspace:
+Run these commands in your Blood 0.0.28 application, not in this workspace:
 
 ```sh
-blood pkg add github:lanice/blood-discord@v0.2.2 \
+blood pkg add github:lanice/blood-discord@v0.2.3 \
   --path discord --caps Clock,Net,Random --allow-ffi
 blood pkg lock
 blood pkg fetch
@@ -14,7 +14,7 @@ blood check
 
 `--path discord` selects the [library](../discord/package.blood) rather than the
 workspace. The package and namespace are both `discord`. To pin a specific
-commit instead, replace `v0.2.2` after the `@` with the full commit SHA.
+commit instead, replace `v0.2.3` after the `@` with the full commit SHA.
 Commit `package.blood` and `package.lock` together. See `blood guide packages`.
 
 Your application's `caps` must cover `.Clock`, `.Net` and `.Random`.
@@ -27,11 +27,11 @@ The FFI grant trusts native code; see the [trust boundary](protocol.md#trust-bou
 
 Blood fetches source, **not** the native binding. The manifest permits
 `bd_*` and links `-ldiscord_io`. Build the binding from the **same Git
-revision** as the locked package. For v0.2.2, enter the pinned Nix shell
+revision** as the locked package. For v0.2.3, enter the pinned Nix shell
 from your application directory and build your own entry point:
 
 ```sh
-nix develop github:lanice/blood-discord/v0.2.2
+nix develop github:lanice/blood-discord/v0.2.3
 blood build app.main --release -o app
 ```
 
@@ -42,7 +42,7 @@ binding and both link-time and runtime search paths.
 ### Building without Nix
 
 The following is a manual Linux build, not a separately supported platform.
-Install Blood 0.0.27, Clang 16+, GNU C11 and C++17 compilers, and development
+Install Blood 0.0.28, Clang 16+, GNU C11 and C++17 compilers, and development
 headers and libraries for:
 
 * standalone libdave 1.3.0 (`dave/dave.h`, `libdave.so`), not D++;

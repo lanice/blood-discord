@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+* Build and test with Blood 0.0.28. No API or behavior changes.
+
 ## 0.2.2
 
 * Fix the native build with newer nixpkgs, which fetches libopus from Git. The
