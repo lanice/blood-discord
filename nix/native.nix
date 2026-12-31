@@ -20,7 +20,7 @@ in
 stdenv.mkDerivation {
   passthru = { inherit curl; };
   pname = "discord-io";
-  version = "0.2.3";
+  version = "0.2.4";
   src = ../native;
   buildInputs = [
     dave
