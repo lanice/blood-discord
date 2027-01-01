@@ -15,7 +15,7 @@ export BLOOD_PKG_CACHE=$work/packages GIT_TERMINAL_PROMPT=0
 cat >package.blood <<'BLOOD'
 Package {
     name: "external"
-    toolchain: "0.0.29"
+    toolchain: "0.0.30"
     entry: "example.main"
     caps: [.Stdio, .Env, .Fs, .Clock, .Net, .Random]
 }

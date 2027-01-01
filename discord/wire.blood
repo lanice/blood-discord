@@ -1,6 +1,6 @@
 namespace discord
 
-priv const USER_AGENT: str = "DiscordBot (https://github.com/lanice/blood-discord, 0.2.4) blood-discord/0.2.4"
+priv const USER_AGENT: str = "DiscordBot (https://github.com/lanice/blood-discord, 0.2.5) blood-discord/0.2.5"
 priv const LIMIT: u64 = 4_194_304
 
 priv struct Wire {

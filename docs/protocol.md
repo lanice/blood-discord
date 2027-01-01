@@ -7,9 +7,9 @@ sender.
 
 ## Trust boundary
 
-Blood 0.0.29 warns that its native TLS and crypto are unaudited. The
-[release README](https://github.com/anomalyco/blood/blob/v0.0.29/README.md)
-and [optional AWS-LC package](https://github.com/anomalyco/blood/tree/v0.0.29/pkg/tls/awslc),
+Blood 0.0.30 warns that its native TLS and crypto are unaudited. The
+[release README](https://github.com/anomalyco/blood/blob/v0.0.30/README.md)
+and [optional AWS-LC package](https://github.com/anomalyco/blood/tree/v0.0.30/pkg/tls/awslc),
 which replaced Blood's OpenSSL package, were reviewed. That shim supports peer
 verification and `X509_VERIFY_PARAM_set1_host` with caller-supplied roots, but
 only TLS 1.3. This client uses libcurl's multi and WebSocket APIs with

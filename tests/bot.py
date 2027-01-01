@@ -14,8 +14,8 @@ class Bot:
         if req.path != "/api/v10/gateway/bot":
             return
         assert req.headers["User-Agent"] == (
-            "DiscordBot (https://github.com/lanice/blood-discord, 0.2.4) "
-            "blood-discord/0.2.4"
+            "DiscordBot (https://github.com/lanice/blood-discord, 0.2.5) "
+            "blood-discord/0.2.5"
         )
         if req.headers["Authorization"] == "Bot reject-canary":
             return ws.respond(401, "Unauthorized token reject-canary")

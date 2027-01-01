@@ -30,7 +30,7 @@ pre-C++14 Abseil fallback (Apache-2.0, not used in this C++17 build).
 The native output also links the normal GNU/Linux runtimes, glibc 2.44
 (LGPL-2.1-or-later and bundled notices) and GCC 16.2 libgcc/libstdc++
 (GPL-3.0-or-later with the GCC runtime library exception).
-[Blood 0.0.29](https://github.com/anomalyco/blood/tree/v0.0.29) is MIT.
+[Blood 0.0.30](https://github.com/anomalyco/blood/tree/v0.0.30) is MIT.
 The compiler distribution includes LICENSE, UNICODE-LICENSE.txt and
 THIRD-PARTY-NOTICES.md under `$(nix build .#blood --no-link --print-out-paths)/lib/blood`.
 Python, websockets, the OpenSSL command line, Git, CMake, Nix, LLVM and the

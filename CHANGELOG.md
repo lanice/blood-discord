@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5
+
+* Build and test with Blood 0.0.30. No API or behavior changes.
+
 ## 0.2.4
 
 * Build and test with Blood 0.0.29. No API or behavior changes.
